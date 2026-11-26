@@ -1,0 +1,14 @@
+{
+  "domain_open": {
+    "subtitle": "subtitles.restaurant67.domain_open",
+    "sounds": [
+      { "name": "restaurant67:domain_open", "stream": false }
+    ]
+  },
+  "domain_close": {
+    "subtitle": "subtitles.restaurant67.domain_close",
+    "sounds": [
+      { "name": "restaurant67:domain_close", "stream": false }
+    ]
+  }
+}

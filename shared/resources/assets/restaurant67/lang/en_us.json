@@ -1,0 +1,26 @@
+{
+  "itemGroup.restaurant67": "Restaurant 67",
+  "item.restaurant67.business_license_67": "67 Business License",
+  "effect.restaurant67.diner_67": "67 Diner",
+  "subtitles.restaurant67.domain_open": "Domain Expansion: 67 Restaurant",
+  "subtitles.restaurant67.domain_close": "Domain collapses",
+  "message.restaurant67.domain_open": "Domain Expansion: 67 Restaurant! Sit down and eat!",
+  "message.restaurant67.domain_closed": "Restaurant 67 is closed",
+  "message.restaurant67.domain_expired": "Business hours over, Restaurant 67 closed",
+  "message.restaurant67.owner_gone": "The owner left, Restaurant 67 forced to close",
+  "message.restaurant67.on_cooldown": "License on cooldown, %s s remaining",
+  "message.restaurant67.already_active": "Domain still active, the license is already in use",
+  "message.restaurant67.domain_full": "Too many 67 restaurants in this dimension, try elsewhere",
+  "tooltip.restaurant67.license.line1": "Right-click to expand the 67 Restaurant domain.",
+  "tooltip.restaurant67.license.line2": "All creatures inside must sit and eat, no violence.",
+  "tooltip.restaurant67.license.line3": "Cannot reuse during cooldown or while a domain is active.",
+  "entity.restaurant67.table_67": "67 Table",
+  "effect.restaurant67.jinshi_67": "Jinshi",
+  "block.restaurant67.domain_barrier_67": "67 Barrier",
+  "death.attack.restaurant67.wang_pei": "%1$s was pei'd by Guard Wang",
+  "message.restaurant67.open_domain": "Open domain: 67 Restaurant (2x range, no barrier)",
+  "message.restaurant67.eat_failed": "Eating failed! Guard Wang is watching you",
+  "message.restaurant67.eat_failed_named": "%1$s failed to eat, Guard Wang is watching it",
+  "message.restaurant67.cooldown_cleared": "[DEV] Cooldown cleared, can expand again"
+}
+
