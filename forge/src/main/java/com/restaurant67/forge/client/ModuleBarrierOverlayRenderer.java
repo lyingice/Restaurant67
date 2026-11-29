@@ -2,6 +2,7 @@ package com.restaurant67.forge.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import com.restaurant67.common.R67Constants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -11,7 +12,6 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -28,7 +28,7 @@ import java.util.Set;
  * 用结界贴图遮蔽原方块视觉（参考主领域 {@link DomainBarrierOverlayRenderer}）。
  *
  * <p>不修改任何方块状态，因此球溃散后无需还原，画面自然恢复。
- * 只绘制附近且在视锥内的缓存坐标；位置缓存由 {@link ClientModuleBarrierCache} 维护。
+ * 只绘制距离内的缓存坐标；位置缓存由 {@link ClientModuleBarrierCache} 维护。
  */
 @Mod.EventBusSubscriber(modid = R67Constants.MOD_ID, value = Dist.CLIENT)
 public final class ModuleBarrierOverlayRenderer {
@@ -66,9 +66,11 @@ public final class ModuleBarrierOverlayRenderer {
         double maxDistance = minecraft.options.getEffectiveRenderDistance() * 16.0D;
         double maxDistanceSqr = maxDistance * maxDistance;
 
-        PoseStack poseStack = event.getPoseStack();
-        poseStack.pushPose();
-        // 事件模型视图矩阵只含相机旋转：清零平移后按相机相对坐标绘制
+        // 不依赖事件提供的矩阵：Sodium 接管渲染管线后其内容不可靠，可能随视角漂移。
+        // 这里按 GameRenderer 的方式用相机偏航/俯仰自行构造视图旋转（先俯仰后偏航）。
+        PoseStack poseStack = new PoseStack();
+        poseStack.mulPose(Axis.XP.rotationDegrees(event.getCamera().getXRot()));
+        poseStack.mulPose(Axis.YP.rotationDegrees(event.getCamera().getYRot() + 180.0F));
         poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
         Matrix4f matrix = poseStack.last().pose();
         Matrix3f normalMatrix = poseStack.last().normal();
@@ -84,12 +86,7 @@ public final class ModuleBarrierOverlayRenderer {
             if (dx * dx + dy * dy + dz * dz > maxDistanceSqr) {
                 continue;
             }
-            AABB box = new AABB(
-                    pos.getX() - INFLATE, pos.getY() - INFLATE, pos.getZ() - INFLATE,
-                    pos.getX() + 1.0D + INFLATE, pos.getY() + 1.0D + INFLATE, pos.getZ() + 1.0D + INFLATE);
-            if (!event.getFrustum().isVisible(box)) {
-                continue;
-            }
+            // 仅保留距离裁剪；Sodium 下事件视锥不可靠，去掉以免误裁剪造成缺块
             drawCube(consumer, matrix, normalMatrix, pos);
             rendered = true;
         }
@@ -97,7 +94,6 @@ public final class ModuleBarrierOverlayRenderer {
         if (rendered) {
             buffers.endBatch(OVERLAY_TYPE);
         }
-        poseStack.popPose();
     }
 
     /** 断开连接时清空客户端缓存，避免跨世界残留。 */

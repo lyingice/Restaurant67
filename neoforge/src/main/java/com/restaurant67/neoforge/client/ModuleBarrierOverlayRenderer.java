@@ -1,6 +1,8 @@
 package com.restaurant67.neoforge.client;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
 import com.restaurant67.common.R67Constants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -27,7 +29,7 @@ import java.util.Set;
  * 用结界贴图遮蔽原方块视觉（参考主领域 {@link DomainBarrierOverlayRenderer}）。
  *
  * <p>不修改任何方块状态，因此球溃散后无需还原，画面自然恢复。
- * 只绘制附近且在视锥内的缓存坐标；位置缓存由 {@link ClientModuleBarrierCache} 维护。
+ * 只绘制距离内的缓存坐标；位置缓存由 {@link ClientModuleBarrierCache} 维护。
  */
 @EventBusSubscriber(modid = R67Constants.MOD_ID, value = Dist.CLIENT)
 public final class ModuleBarrierOverlayRenderer {
@@ -65,11 +67,14 @@ public final class ModuleBarrierOverlayRenderer {
         double maxDistance = minecraft.options.getEffectiveRenderDistance() * 16.0D;
         double maxDistanceSqr = maxDistance * maxDistance;
 
-        // 稳健方案：取事件模型视图矩阵的旋转部分（清零平移），
-        // 顶点使用相机相对坐标，二者组合必然等于正确视图变换，不随视角漂移。
-        Matrix4f matrix = new Matrix4f(event.getModelViewMatrix());
-        matrix.setTranslation(new Vector3f(0.0F, 0.0F, 0.0F));
-        Matrix3f normalMatrix = new Matrix3f(matrix);
+        // 不依赖事件提供的矩阵：Sodium 接管渲染管线后其内容不可靠，可能贴地或随视角漂移。
+        // 这里按 GameRenderer 的方式用相机偏航/俯仰自行构造视图旋转（先俯仰后偏航）。
+        PoseStack poseStack = new PoseStack();
+        poseStack.mulPose(Axis.XP.rotationDegrees(event.getCamera().getXRot()));
+        poseStack.mulPose(Axis.YP.rotationDegrees(event.getCamera().getYRot() + 180.0F));
+        poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
+        Matrix4f matrix = poseStack.last().pose();
+        Matrix3f normalMatrix = poseStack.last().normal();
 
         MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
         VertexConsumer consumer = buffers.getBuffer(OVERLAY_TYPE);
@@ -82,8 +87,8 @@ public final class ModuleBarrierOverlayRenderer {
             if (dx * dx + dy * dy + dz * dz > maxDistanceSqr) {
                 continue;
             }
-            // 仅距离裁剪（视锥约定在两版间不一致，去掉以避免误裁剪）
-            drawCube(consumer, matrix, normalMatrix, pos, cameraPos);
+            // 仅保留距离裁剪；Sodium 下事件视锥不可靠，去掉以免误裁剪造成缺块
+            drawCube(consumer, matrix, normalMatrix, pos);
             rendered = true;
         }
 
@@ -98,16 +103,14 @@ public final class ModuleBarrierOverlayRenderer {
         ClientModuleBarrierCache.clear();
     }
 
-    /** 绘制微膨胀立方体；六个面均为外向法线，贴合实心方块外观。 */
-    private static void drawCube(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix,
-                                 BlockPos pos, Vec3 cameraPos) {
-        // 相机相对坐标，配合清零平移的旋转矩阵
-        float x0 = (float) (pos.getX() - INFLATE - cameraPos.x);
-        float y0 = (float) (pos.getY() - INFLATE - cameraPos.y);
-        float z0 = (float) (pos.getZ() - INFLATE - cameraPos.z);
-        float x1 = (float) (pos.getX() + 1.0F + INFLATE - cameraPos.x);
-        float y1 = (float) (pos.getY() + 1.0F + INFLATE - cameraPos.y);
-        float z1 = (float) (pos.getZ() + 1.0F + INFLATE - cameraPos.z);
+    /** 绘制微膨胀立方体；顶点使用世界坐标，由传入的视图矩阵统一变换。 */
+    private static void drawCube(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix, BlockPos pos) {
+        float x0 = pos.getX() - INFLATE;
+        float y0 = pos.getY() - INFLATE;
+        float z0 = pos.getZ() - INFLATE;
+        float x1 = pos.getX() + 1.0F + INFLATE;
+        float y1 = pos.getY() + 1.0F + INFLATE;
+        float z1 = pos.getZ() + 1.0F + INFLATE;
 
         // 北面 -Z
         addQuad(consumer, matrix, normalMatrix,

@@ -1,11 +1,12 @@
 package com.restaurant67.neoforge.tyrancy.network;
 
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 /**
- * 横行霸道模块自有网络通道（CustomPacketPayload + StreamCodec，不改共享 R67Network）。
+ * 横行霸道模块自有网络通道（SimpleChannel，不改共享 R67Network）。
  */
 public final class TyrannyNetwork {
 
@@ -23,8 +24,15 @@ public final class TyrannyNetwork {
                         TyrannyViewPacket::handle);
     }
 
-    /** 向单个玩家下发视角包。entityId=-1 表示相机还原为自己。 */
+    /**
+     * 向单个玩家下发视角包。entityId=-1 表示相机还原为自己。
+     *
+     * <p>假玩家（FakePlayer）没有真实网络通道，发包会 NPE，直接跳过。
+     */
     public static void sendView(ServerPlayer player, int entityId, int perspective) {
+        if (player instanceof FakePlayer || player.connection == null) {
+            return;
+        }
         PacketDistributor.sendToPlayer(player, new TyrannyViewPacket(entityId, perspective));
     }
 }

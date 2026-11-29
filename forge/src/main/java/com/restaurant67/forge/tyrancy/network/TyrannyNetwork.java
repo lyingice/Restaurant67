@@ -3,6 +3,7 @@ package com.restaurant67.forge.tyrancy.network;
 import com.restaurant67.common.R67Constants;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
@@ -42,8 +43,15 @@ public final class TyrannyNetwork {
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
-    /** 向单个玩家下发视角包。entityId=-1 表示相机还原为自己。 */
+    /**
+     * 向单个玩家下发视角包。entityId=-1 表示相机还原为自己。
+     *
+     * <p>假玩家（FakePlayer）没有真实网络通道，发包会 NPE，直接跳过。
+     */
     public static void sendView(ServerPlayer player, int entityId, int perspective) {
+        if (player instanceof FakePlayer || player.connection == null) {
+            return;
+        }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                 new TyrannyViewPacket(entityId, perspective));
     }
