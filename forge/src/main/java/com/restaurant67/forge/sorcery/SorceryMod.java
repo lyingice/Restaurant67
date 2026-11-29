@@ -15,10 +15,11 @@ public final class SorceryMod {
     private SorceryMod() {
     }
 
-    /** 注册本模块的物品/实体 DeferredRegister 与自有网络通道。 */
+    /** 注册本模块的物品/实体/效果 DeferredRegister 与自有网络通道。 */
     public static void register(IEventBus modBus) {
         SorceryRegistry.ITEMS.register(modBus);
         SorceryRegistry.ENTITY_TYPES.register(modBus);
+        SorceryEffects.EFFECTS.register(modBus);
         SorceryNetwork.register();
     }
 }

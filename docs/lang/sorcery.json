@@ -29,7 +29,15 @@
     "message.restaurant67.sorcery.domain_on": "奇异法术·领域展开",
     "message.restaurant67.sorcery.domain_end": "奇异法术·领域溃散",
     "message.restaurant67.sorcery.domain_active": "你已有展开的奇异领域",
-    "message.restaurant67.sorcery.station_todo": "站台功能尚未接线（等待station模块）"
+    "message.restaurant67.sorcery.station_todo": "站台功能尚未接线（等待station模块）",
+    "effect.restaurant67.sorcery_fasting": "空腹",
+    "message.restaurant67.sorcery.stack": "加速消化（%s/%s）——肚子开始咕咕叫",
+    "message.restaurant67.sorcery.diarrhea_target": "你的肚子一阵翻江倒海——腹泻了！",
+    "message.restaurant67.sorcery.diarrhea_caster": "%s 被你加速消化到腹泻了（-%s 点伤害）",
+    "message.restaurant67.sorcery.fasting_start": "你进入空腹状态，%s 秒内不会再被加速消化伤到",
+    "message.restaurant67.sorcery.fasting_immune": "目标正在空腹，本次加速消化没造成伤害",
+    "message.restaurant67.sorcery.ai_lost_caster": "%s 痛得暂时失去了行动能力",
+    "message.restaurant67.sorcery.fasting_end": "空腹感消退了"
   },
   "en_us": {
     "item.restaurant67.sorcery_spell": "Sorcery Spell",
@@ -61,6 +69,14 @@
     "message.restaurant67.sorcery.domain_on": "Sorcery domain expanded",
     "message.restaurant67.sorcery.domain_end": "Sorcery domain collapsed",
     "message.restaurant67.sorcery.domain_active": "You already have a sorcery domain",
-    "message.restaurant67.sorcery.station_todo": "Station feature not wired yet"
+    "message.restaurant67.sorcery.station_todo": "Station feature not wired yet",
+    "effect.restaurant67.sorcery_fasting": "Empty Stomach",
+    "message.restaurant67.sorcery.stack": "Digestion accelerated (%s/%s) - your belly rumbles",
+    "message.restaurant67.sorcery.diarrhea_target": "Your belly churns - diarrhea!",
+    "message.restaurant67.sorcery.diarrhea_caster": "%s got diarrhea from your accelerated digestion (-%s HP)",
+    "message.restaurant67.sorcery.fasting_start": "You are now empty-stomached: %ss of immunity to accelerated digestion",
+    "message.restaurant67.sorcery.fasting_immune": "Target is empty-stomached; no damage this time",
+    "message.restaurant67.sorcery.ai_lost_caster": "%s is in too much pain to act",
+    "message.restaurant67.sorcery.fasting_end": "The empty feeling fades"
   }
 }

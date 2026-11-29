@@ -132,6 +132,9 @@ public final class SorceryDomainManager extends SavedData {
 
     /** 必中脉冲：球内除持有者外的生物，先查 SureHitNeutralizer 再施加反胃+饥饿。 */
     private void pulse(ServerLevel level, SorceryDomainState state, int duration, int amplifier) {
+        // 领域持有者（用于腹泻/空腹的反馈文案）；离线时为 null
+        ServerPlayer owner = level.getServer() == null
+                ? null : level.getServer().getPlayerList().getPlayer(state.owner);
         double r = state.radius;
         AABB box = new AABB(state.cx - r, state.cy - r, state.cz - r,
                 state.cx + r, state.cy + r, state.cz + r);
@@ -147,8 +150,36 @@ public final class SorceryDomainManager extends SavedData {
             if (SureHitNeutralizer.isNeutralized(level, target)) {
                 continue;
             }
-            SorceryCaster.applyDigest(target, duration, amplifier);
+            // 脉冲不播累计进度，避免每 5 秒刷屏
+            SorceryCaster.applyDigest(target, duration, amplifier, owner, false);
         }
+    }
+
+    /**
+     * 实体是否处在（任一玩家的）奇异法术领域球内。
+     * 供 {@link SorceryDigestData} 判定「领域内腹泻 → 暂时失去 AI」。
+     */
+    public static boolean isInsideDomain(ServerLevel level, LivingEntity entity) {
+        SorceryDomainManager manager = get(level);
+        if (manager.active.isEmpty()) {
+            return false;
+        }
+        String dim = level.dimension().location().toString();
+        double x = entity.getX();
+        double y = entity.getY();
+        double z = entity.getZ();
+        for (SorceryDomainState state : manager.active.values()) {
+            if (!state.dimension.equals(dim)) {
+                continue;
+            }
+            double dx = x - state.cx;
+            double dy = y - state.cy;
+            double dz = z - state.cz;
+            if (dx * dx + dy * dy + dz * dz <= (double) state.radius * state.radius) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void ringParticles(ServerLevel level, SorceryDomainState state) {

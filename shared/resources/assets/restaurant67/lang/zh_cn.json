@@ -127,5 +127,13 @@
   "message.restaurant67.tyranny.back_intestine": "已回到肠道",
   "message.restaurant67.tyranny.expired": "横行霸道领域存续结束",
   "message.restaurant67.tyranny.owner_gone": "横行霸道领域溃散",
-  "message.restaurant67.tyranny.collapsed": "横行霸道领域已溃散"
+  "message.restaurant67.tyranny.collapsed": "横行霸道领域已溃散",
+  "effect.restaurant67.sorcery_fasting": "空腹",
+  "message.restaurant67.sorcery.stack": "加速消化（%s/%s）——肚子开始咕咕叫",
+  "message.restaurant67.sorcery.diarrhea_target": "你的肚子一阵翻江倒海——腹泻了！",
+  "message.restaurant67.sorcery.diarrhea_caster": "%s 被你加速消化到腹泻了（-%s 点伤害）",
+  "message.restaurant67.sorcery.fasting_start": "你进入空腹状态，%s 秒内不会再被加速消化伤到",
+  "message.restaurant67.sorcery.fasting_immune": "目标正在空腹，本次加速消化没造成伤害",
+  "message.restaurant67.sorcery.ai_lost_caster": "%s 痛得暂时失去了行动能力",
+  "message.restaurant67.sorcery.fasting_end": "空腹感消退了"
 }

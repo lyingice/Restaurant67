@@ -1,6 +1,6 @@
 # sorcery 模块（奇异法术，EXPANSION §E）
 
-双版本镜像：`com.restaurant67.forge.sorcery` / `com.restaurant67.neoforge.sorcery`（各 18 个 Java 文件，客户端 GUI 在各自 client 子包）。
+双版本镜像：`com.restaurant67.forge.sorcery` / `com.restaurant67.neoforge.sorcery`（各 21 个 Java 文件，客户端 GUI 在各自 client 子包）。
 
 ## lead 集成接线（唯一需要做的）
 - Forge：Restaurant67Mod 构造器调用 `SorceryMod.register(modBus)`。
@@ -26,8 +26,24 @@
 - 网络：自有 SorceryNetwork（Forge SimpleChannel "sorcery" / NeoForge registrar "1"），
   S2C SorceryContextPacket（打开/原地刷新 GUI）+ C2S SorceryActionPacket（8 种动作，服务端统一校验）。
 
+### 加速消化加强（腹泻 / 空腹 / 领域内失 AI）
+- **累计与腹泻**：`SorceryDigestData`（按维度 SavedData，key = 实体 UUID）记录每个目标的累计次数。
+  同一目标在 200t(10s) 窗口内被「加速消化」达到 **3 次** → 触发**腹泻**：
+  按最大生命 15% 扣血（下限 2、上限 20，且**至少给对方留 1 点血**，不成为处决手段），
+  播放 `PLAYER_BURP` + `CLOUD` 粒子，并给双方提示（施法者看「被加速消化到腹泻」，受害者看「肚子翻江倒海」）。
+- **空腹**：腹泻后目标获得 `sorcery_fasting` 效果（自带 DeferredRegister `SorceryEffects`，HUD 倒计时）
+  与同名 SavedData 窗口 400t(20s)。窗口内再次被加速消化**不累积也不造成伤害**（nausea/hunger 照给），
+  施法者会收到「目标正在空腹，本次加速消化没造成伤害」；窗口结束给受害者「空腹感消退了」提示。
+- **领域内失 AI**：如果腹泻发生时目标（生物）正处在**任一奇异法术领域球内**
+  （`SorceryDomainManager.isInsideDomain`），则 `Mob.setNoAi(true)` + 清 target + 停寻路，
+  空腹期间每 tick 保持失 AI；空腹结束按记录的原始状态恢复 AI（原本就已 noAi 的目标不接管归属，避免与其它领域抢控制权）。
+- 领域必中脉冲同样计入累计，并把领域持有者作为「施法者」传入，因此领域内 3 次脉冲（≈15s）就会腹泻一次，
+  之后在空腹/失 AI 之间循环（20s 空腹 ≈ 4 次脉冲的免疫期）。
+- 状态全部持久化：重登/重启后空腹窗口与"待恢复 AI"记录仍在（实体不在加载范围时最多保留 10 分钟）。
+- 新资源：`shared/resources/assets/restaurant67/textures/mob_effect/sorcery_fasting.png`（18×18 胃袋图标，新增未改既有文件）。
+
 ## TODO（lead 接线占位，均不 import 未存在的类）
-- SorceryCaster.tryExpelIntruder：目标体内有横行霸道进入者时调用 IntestineManager.forceExpel 逼出（当前返回 false）。
+- ~~SorceryCaster.tryExpelIntruder~~ 已接实：调用 `IntestineManager.expelIntrudersOf(host)` 逼出体内进入者（intestine 模块）。
 - SorceryActionHandler.stationFloor / stationFood：调用 StationManager 楼层传送/上层取食（当前提示「尚未接线」）。
 - SorceryActionHandler.isInStationContext：追加「站台领域内」判定（当前仅 station 维度）。
 - SorceryPortalRenderer：美化传送门视觉（当前纯粒子）。

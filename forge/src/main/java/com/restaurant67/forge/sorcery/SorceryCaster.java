@@ -13,8 +13,11 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 
 /**
- * 加速消化系统（§E 必中术式）：喊话 + 反胃(nausea) + 饥饿(hunger)。
- * 施加前必须通过 {@link SureHitNeutralizer} 判定；被中和则跳过本次必中。
+ * 加速消化系统（§E 必中术式）：喊话 + 反胃(nausea) + 饥饿(hunger)
+ * + 腹泻累积/伤害 + 空腹免疫 + 领域内失 AI。
+ *
+ * <p>施加前必须通过 {@link SureHitNeutralizer} 判定；被中和则跳过本次必中。
+ * 累计与状态机在 {@link SorceryDigestData}，这里只做「一次加速消化」的完整流程与文案。
  */
 public final class SorceryCaster {
 
@@ -40,7 +43,7 @@ public final class SorceryCaster {
         // 以使用者名义向本维度喊话
         R67Chat.sayAsPlayer(level, caster,
                 Component.translatable("message.restaurant67.sorcery.shout").getString());
-        // 联动：若目标体内有横行霸道进入者则逼出（TODO 占位，lead 接线）
+        // 联动：若目标体内有横行霸道进入者则逼出（intestine 模块）
         tryExpelIntruder(level, target);
         // 必中反制：简易领域/落花之情可中和本次必中
         if (SureHitNeutralizer.isNeutralized(level, target)) {
@@ -48,31 +51,85 @@ public final class SorceryCaster {
                     Component.translatable("message.restaurant67.sorcery.neutralized"), true);
             return;
         }
-        applyDigest(target, DIGEST_DURATION_TICKS, DIGEST_AMPLIFIER);
+        applyDigest(target, DIGEST_DURATION_TICKS, DIGEST_AMPLIFIER, caster, true);
         level.sendParticles(ParticleTypes.WITCH, target.getX(), target.getY() + 1.0D, target.getZ(),
                 12, 0.3D, 0.5D, 0.3D, 0.02D);
         level.playSound(null, target.getX(), target.getY(), target.getZ(),
                 R67Sounds.DOMAIN_OPEN.get(), SoundSource.PLAYERS, 0.5F, 1.8F);
     }
 
-    /** 施加反胃 + 饥饿（单次施法与领域必中脉冲共用）。 */
+    /** 施加反胃 + 饥饿，并结算腹泻累积（无施法者上下文，供内部复用）。 */
     public static void applyDigest(LivingEntity target, int durationTicks, int amplifier) {
+        applyDigest(target, durationTicks, amplifier, null, false);
+    }
+
+    /** 施加反胃 + 饥饿，并结算腹泻累积（带施法者反馈，不播累计进度）。 */
+    public static void applyDigest(LivingEntity target, int durationTicks, int amplifier,
+                                   ServerPlayer caster) {
+        applyDigest(target, durationTicks, amplifier, caster, false);
+    }
+
+    /**
+     * 施加反胃 + 饥饿，并结算腹泻累积（单次施法与领域必中脉冲共用）。
+     *
+     * @param caster    施法者，可为 null（领域脉冲时传领域持有者，用于反馈文案）
+     * @param showStack 是否向施法者播报累计进度（领域每 5 秒脉冲时不播，避免刷屏）
+     */
+    public static void applyDigest(LivingEntity target, int durationTicks, int amplifier,
+                                   ServerPlayer caster, boolean showStack) {
         target.addEffect(new MobEffectInstance(MobEffects.CONFUSION, durationTicks, amplifier));
         target.addEffect(new MobEffectInstance(MobEffects.HUNGER, durationTicks, amplifier));
+        if (!(target.level() instanceof ServerLevel level)) {
+            return;
+        }
+        SorceryDigestData.Result result = SorceryDigestData.get(level).noteDigest(level, target);
+        report(caster, target, result, showStack);
+    }
+
+    /** 腹泻/空腹的提示文案：施法者看累计与结果，受害者看自身状态。 */
+    private static void report(ServerPlayer caster, LivingEntity target,
+                               SorceryDigestData.Result result, boolean showStack) {
+        switch (result.kind()) {
+            case ACCUMULATED -> {
+                if (caster != null && showStack) {
+                    caster.displayClientMessage(Component.translatable(
+                            "message.restaurant67.sorcery.stack",
+                            result.hits(), SorceryDigestData.DIARRHEA_THRESHOLD), true);
+                }
+            }
+            case DIARRHEA -> {
+                if (caster != null) {
+                    caster.displayClientMessage(Component.translatable(
+                            "message.restaurant67.sorcery.diarrhea_caster",
+                            target.getDisplayName(), Math.round(result.damage())), false);
+                    if (result.aiLost()) {
+                        caster.displayClientMessage(Component.translatable(
+                                "message.restaurant67.sorcery.ai_lost_caster",
+                                target.getDisplayName()), true);
+                    }
+                }
+                if (target instanceof ServerPlayer victim) {
+                    victim.displayClientMessage(Component.translatable(
+                            "message.restaurant67.sorcery.diarrhea_target"), false);
+                    victim.displayClientMessage(Component.translatable(
+                            "message.restaurant67.sorcery.fasting_start",
+                            SorceryDigestData.FASTING_TICKS / 20), true);
+                }
+            }
+            case FASTING -> {
+                if (caster != null) {
+                    caster.displayClientMessage(Component.translatable(
+                            "message.restaurant67.sorcery.fasting_immune"), true);
+                }
+            }
+            default -> {
+            }
+        }
     }
 
     /**
      * 联动钩子：把宿主体内的横行霸道进入者逼出肠道。
-     *
-     * <p>TODO(lead 接线)：intestine 模块就绪后替换为真实调用，例如：
-     * <pre>
-     *   IntestineManager mgr = IntestineManager.get(level);
-     *   for (ServerPlayer intruder : mgr.intrudersOf(host)) {
-     *       mgr.forceExpel(intruder);
-     *   }
-     * </pre>
-     * 当前为本地占位（返回 false = 未逼出任何进入者），不 import 尚不存在的
-     * IntestineManager，保证本模块独立编译。
+     * intestine 模块就绪后为真实调用（{@code expelIntrudersOf}）。
      */
     private static boolean tryExpelIntruder(ServerLevel level, LivingEntity host) {
         return com.restaurant67.forge.intestine.IntestineManager.get(level).expelIntrudersOf(host) > 0;

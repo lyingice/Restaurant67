@@ -127,5 +127,13 @@
   "message.restaurant67.tyranny.back_intestine": "Returned to the intestine",
   "message.restaurant67.tyranny.expired": "Tyranny domain expired",
   "message.restaurant67.tyranny.owner_gone": "Tyranny domain collapsed",
-  "message.restaurant67.tyranny.collapsed": "Tyranny domain collapsed"
+  "message.restaurant67.tyranny.collapsed": "Tyranny domain collapsed",
+  "effect.restaurant67.sorcery_fasting": "Empty Stomach",
+  "message.restaurant67.sorcery.stack": "Digestion accelerated (%s/%s) - your belly rumbles",
+  "message.restaurant67.sorcery.diarrhea_target": "Your belly churns - diarrhea!",
+  "message.restaurant67.sorcery.diarrhea_caster": "%s got diarrhea from your accelerated digestion (-%s HP)",
+  "message.restaurant67.sorcery.fasting_start": "You are now empty-stomached: %ss of immunity to accelerated digestion",
+  "message.restaurant67.sorcery.fasting_immune": "Target is empty-stomached; no damage this time",
+  "message.restaurant67.sorcery.ai_lost_caster": "%s is in too much pain to act",
+  "message.restaurant67.sorcery.fasting_end": "The empty feeling fades"
 }
