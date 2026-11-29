@@ -70,6 +70,6 @@ public final class StationNetwork {
         StationManager.Captured record = state.captured.get(player.getUUID());
         int floor = record != null ? record.floor : 0;
         return new StationSyncPacket(true, floor, StationTower.FLOORS,
-                state.platformFloor, state.food.size(), state.endTick);
+                state.platformFloor, state.grid.foodCount(), state.endTick);
     }
 }

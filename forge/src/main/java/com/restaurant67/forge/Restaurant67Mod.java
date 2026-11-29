@@ -4,10 +4,14 @@ import com.restaurant67.common.R67Constants;
 import com.restaurant67.forge.intestine.IntestineMod;
 import com.restaurant67.forge.network.R67Network;
 import com.restaurant67.forge.sorcery.SorceryMod;
+import com.restaurant67.forge.sorcery.SorceryDomainManager;
+import com.restaurant67.forge.station.StationFloorPass;
 import com.restaurant67.forge.station.StationNetwork;
 import com.restaurant67.forge.station.StationRegistries;
 import com.restaurant67.forge.toilet.ToiletModule;
 import com.restaurant67.forge.tyrancy.TyrannyMod;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -49,5 +53,15 @@ public final class Restaurant67Mod {
         ToiletModule.register(modBus);
         SorceryMod.register(modBus);
         TyrannyMod.register(modBus);
+
+        // 集成：奇异法术领域拥有者可在站台自由换层（StationFloorPass 扩展点）
+        StationFloorPass.setProvider(entity -> {
+            if (!(entity instanceof ServerPlayer player)) {
+                return false;
+            }
+            MinecraftServer server = player.getServer();
+            return server != null
+                    && SorceryDomainManager.hasActiveGlobal(server, player.getUUID());
+        });
     }
 }

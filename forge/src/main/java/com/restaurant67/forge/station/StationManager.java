@@ -5,8 +5,8 @@ import com.restaurant67.forge.R67Chat;
 import com.restaurant67.forge.R67Sounds;
 import com.restaurant67.forge.SealedRegions;
 import com.restaurant67.forge.SureHitNeutralizer;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -18,8 +18,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -36,17 +41,30 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * 饥饿站台数据与运行期控制（EXPANSION §D）。
+ * 饥饿站台数据与运行期控制（EXPANSION §D + 本轮大改造）。
  *
  * <p>采用独立站台 pocket 维度 {@code restaurant67:station}（虚空世界）：
  * deploy 时在站台维度分配区域并程序化生成垂直圆柱塔楼（{@link StationTower}），
- * 捕获展开处附近的实体随机分配楼层并传送进去；食物平台实体沿中央竖井逐层下降，
- * 玩家右键平台取食，上层先吃、下层吃剩。领域溃散时所有捕获者传回主世界原位、塔楼清理。
+ * 捕获展开处附近的实体随机分配楼层并传送进去；美食升降板（{@link FoodPlatformEntity}）
+ * 承载 3×3 食物格沿中央竖井逐层下降，上层先吃、下层吃剩。
  *
- * <p>数据统一存于主世界 SavedData（owner-keyed，参考 SimpleDomainManager），
- * 跨维度共享同一份状态。主世界展开处生成圆柱标记结界并注册 {@link SealedRegions}（type=station）。
+ * <p>本轮改造要点：
+ * <ol>
+ *   <li>楼层权限：不同楼层的实体不能在本层之外放置/破坏方块（{@link #mayModifyBlock}）。</li>
+ *   <li>升降板可站立：平台实体带碰撞箱，顶面与楼面齐平。</li>
+ *   <li>严格限制换层 + 回退：跑到别人楼层者被送回自己楼层；例外走 {@link StationFloorPass} 钩子。</li>
+ *   <li>饥饿机制杀：长时间吃不到食物会被处决（必中，先查 {@link SureHitNeutralizer}）。</li>
+ *   <li>取食规则：非玩家实体自动取走本层一份；玩家右键手动取。</li>
+ *   <li>九格刷新：3×3 食物格循环刷新。</li>
+ *   <li>空木碗：某格食物被拿走 → 该格变为木碗。</li>
+ *   <li>黄金巨蟒：全部食物被取走只剩木碗 → 全部木碗变蟒（{@link StationGoldenPythonEntity}）。</li>
+ *   <li>吃蟒：一堆严重负面状态。</li>
+ *   <li>吃完即消失：蟒被吃后该格清空。</li>
+ *   <li>持续时间 ×3 且可配置：见 {@link StationConfig}。</li>
+ * </ol>
  *
- * <p>暴露 {@link #teleportToFloor(ServerPlayer, int)} 与 {@link #stealFoodFromAbove(ServerPlayer)}
+ * <p>数据统一存于主世界 SavedData（owner-keyed），跨维度共享同一份状态。
+ * 暴露 {@link #teleportToFloor(ServerPlayer, int)} 与 {@link #stealFoodFromAbove(ServerPlayer)}
  * 供 sorcery 模块联动。
  */
 public final class StationManager extends SavedData {
@@ -60,22 +78,24 @@ public final class StationManager extends SavedData {
     public static final ResourceKey<Level> STATION_DIM = ResourceKey.create(
             Registries.DIMENSION, new ResourceLocation(R67Constants.MOD_ID, "station"));
 
+    /** 复用既有 wang_pei 伤害类型（已在 bypass 标签中），避免新增共享伤害类型文件。 */
+    private static final ResourceKey<DamageType> WANG_PEI = ResourceKey.create(
+            Registries.DAMAGE_TYPE, new ResourceLocation(R67Constants.MOD_ID, "wang_pei"));
+
     /** 捕获半径（格）。 */
     public static final int CAPTURE_RADIUS = 16;
-    /** 领域持续时间（tick），2400 = 120 秒。 */
-    public static final long DURATION_TICKS = 2400L;
-    /** 物品冷却（tick），1200 = 60 秒。 */
-    public static final int COOLDOWN_TICKS = 1200;
-    /** 平台每隔 T 秒下降一层：200 tick = 10 秒。 */
-    public static final long DESCENT_INTERVAL_TICKS = 200L;
-    /** 平台满载食物份数。 */
-    public static final int FOOD_CAPACITY = 24;
+    /** 原基线持续时间（tick）；实际使用 {@link StationConfig#durationTicks()}（默认 ×3）。 */
+    public static final long BASE_DURATION_TICKS = StationConfig.BASE_DURATION_TICKS;
+    /** 基线冷却（tick）；实际使用 {@link StationConfig#cooldownTicks()}。 */
+    public static final int COOLDOWN_TICKS = StationConfig.DEFAULT_COOLDOWN_TICKS;
     /** 一次「上层食物传送」最多搬运份数。 */
     public static final int STEAL_BATCH = 3;
+    /** 非玩家实体自动取食的回血量。 */
+    private static final float FEED_HEAL = 4.0F;
     /** 客户端状态同步间隔（tick）。 */
     private static final long SYNC_INTERVAL = 40L;
 
-    /** 平台可选食物（原版简单食物，无 NBT，便于按 id+count 持久化）。 */
+    /** 平台可选食物（原版简单食物，无 NBT，便于按 id 持久化）。 */
     private static final Item[] FOOD_POOL = {
             Items.BREAD, Items.COOKED_BEEF, Items.COOKED_PORKCHOP,
             Items.BAKED_POTATO, Items.APPLE, Items.COOKED_CHICKEN,
@@ -118,6 +138,10 @@ public final class StationManager extends SavedData {
         return get(server).hasActive(owner);
     }
 
+    // ------------------------------------------------------------------
+    // 展开 / 捕获
+    // ------------------------------------------------------------------
+
     /**
      * 展开饥饿站台：生成塔楼、捕获并传送附近实体、建立主世界标记结界。
      *
@@ -135,6 +159,7 @@ public final class StationManager extends SavedData {
         }
         ServerLevel origin = owner.serverLevel();
         long now = server.overworld().getGameTime();
+        long duration = StationConfig.durationTicks();
         int region = nextRegionIndex++;
         int baseX = region * StationTower.REGION_SPACING;
         int baseZ = 0;
@@ -142,10 +167,10 @@ public final class StationManager extends SavedData {
         StationState state = new StationState(owner.getUUID(),
                 origin.dimension().location().toString(),
                 owner.getX(), owner.getY(), owner.getZ(), owner.getYRot(), owner.getXRot(),
-                region, baseX, baseZ, now, now + DURATION_TICKS);
-        state.nextDescentTick = now + DESCENT_INTERVAL_TICKS;
+                region, baseX, baseZ, now, now + duration);
+        state.nextDescentTick = now + StationConfig.descentIntervalTicks();
         state.platformFloor = StationTower.FLOORS - 1;
-        refillFood(state, station);
+        state.grid.refill(station.random, FOOD_POOL);
 
         // 先生成塔楼与平台
         StationTower.buildTower(station, baseX, baseZ);
@@ -168,8 +193,11 @@ public final class StationManager extends SavedData {
             if (SureHitNeutralizer.isNeutralized(origin, entity)) {
                 continue;
             }
-            captureEntity(station, state, entity);
+            captureEntity(station, state, entity, now);
         }
+
+        // 顶层先送达一次：分配在顶层的生物立刻自动取食（需求 5）
+        onFloorArrive(station, state, now);
 
         // 捕获传送完成后再建立标记结界与封闭球，避免拦截自身传送
         StationTower.buildMarker(origin, state.ox, state.oy, state.oz);
@@ -181,18 +209,21 @@ public final class StationManager extends SavedData {
         setDirty();
         origin.playSound(null, state.ox, state.oy, state.oz,
                 R67Sounds.DOMAIN_OPEN.get(), SoundSource.PLAYERS, 0.9F, 0.8F);
-        R67Chat.sayAsPlayer(origin, owner, "欢迎来到饥饿站台，食物从天而降，上层先吃，下层吃剩。");
+        R67Chat.sayAsPlayer(origin, owner, "欢迎来到饥饿站台，食物从天而降，上层先吃，下层吃剩；"
+                + "记住，站台上吃不到饭是会被配的。");
         syncAll(server);
         return true;
     }
 
     /** 捕获单个实体：记录原位、随机分配楼层并传送进站台。 */
-    private void captureEntity(ServerLevel station, StationState state, LivingEntity entity) {
+    private void captureEntity(ServerLevel station, StationState state, LivingEntity entity, long now) {
         int floor = station.random.nextInt(StationTower.FLOORS);
         Captured record = new Captured(entity.getUUID(),
                 entity.level().dimension().location().toString(),
                 entity.getX(), entity.getY(), entity.getZ(), entity.getYRot(), entity.getXRot(),
                 floor, entity instanceof ServerPlayer);
+        // 饥饿计时起点：捕获即算吃过一次，给玩家一轮缓冲
+        record.lastFedTick = now;
         double[] pos = standingPos(state, floor, entity.getUUID());
         boolean moved;
         if (entity instanceof ServerPlayer player) {
@@ -224,6 +255,10 @@ public final class StationManager extends SavedData {
         return new double[]{x, StationTower.standY(floor), z};
     }
 
+    // ------------------------------------------------------------------
+    // 平台 / 九格维护
+    // ------------------------------------------------------------------
+
     /** 生成/重建食物平台实体并同步显示数据。 */
     private void spawnPlatform(ServerLevel station, StationState state) {
         FoodPlatformEntity platform = StationRegistries.FOOD_PLATFORM.get().create(station);
@@ -231,31 +266,138 @@ public final class StationManager extends SavedData {
             return;
         }
         platform.setStationOwner(state.owner);
-        double y = StationTower.standY(state.platformFloor);
-        platform.setPos(state.baseX + 0.5D, y, state.baseZ + 0.5D);
+        platform.setPos(state.baseX + 0.5D, StationTower.platformY(state.platformFloor), state.baseZ + 0.5D);
         syncPlatformData(platform, state);
         if (station.addFreshEntity(platform)) {
             state.platformId = platform.getUUID();
         }
     }
 
-    /** 把食物数量/楼层/展示食物同步到平台实体（客户端渲染用）。 */
-    private void syncPlatformData(FoodPlatformEntity platform, StationState state) {
-        platform.setFoodCount(state.food.size());
-        platform.setPlatformFloor(state.platformFloor);
-        platform.setDisplayFood(state.food.isEmpty() ? ItemStack.EMPTY : state.food.get(0));
+    /** 取当前平台实体；区块未加载或实体缺失时返回 null。 */
+    private FoodPlatformEntity platformEntity(ServerLevel station, StationState state) {
+        if (state.platformId == null) {
+            return null;
+        }
+        Entity entity = station.getEntity(state.platformId);
+        return entity instanceof FoodPlatformEntity platform && !platform.isRemoved() ? platform : null;
     }
 
-    /** 补充平台食物到满载。 */
-    private void refillFood(StationState state, ServerLevel station) {
-        state.food.clear();
-        for (int i = 0; i < FOOD_CAPACITY; i++) {
-            Item item = FOOD_POOL[station.random.nextInt(FOOD_POOL.length)];
-            state.food.add(new ItemStack(item, 1));
+    /** 把平台挪到其当前楼层（顶面与楼面齐平）。 */
+    private void movePlatform(FoodPlatformEntity platform, StationState state) {
+        platform.setPos(state.baseX + 0.5D, StationTower.platformY(state.platformFloor), state.baseZ + 0.5D);
+        platform.setDeltaMovement(Vec3.ZERO);
+    }
+
+    /** 塔楼所在方块坐标（用于判断区块是否加载）。 */
+    private static BlockPos towerPos(StationState state) {
+        return new BlockPos(state.baseX, StationTower.BASE_Y, state.baseZ);
+    }
+
+    /** 把九格状态/楼层/食物数量同步到平台实体（客户端渲染用）。 */
+    private void syncPlatformData(FoodPlatformEntity platform, StationState state) {
+        int first = state.grid.firstFood();
+        platform.setFoodCount(state.grid.foodCount());
+        platform.setPlatformFloor(state.platformFloor);
+        platform.setDisplayFood(first >= 0 ? state.grid.food(first) : ItemStack.EMPTY);
+        platform.setCells(state.grid.displayStacks());
+    }
+
+    /** 九格全部刷新为食物，并清掉上一轮的蟒。 */
+    private void refillGrid(ServerLevel station, StationState state) {
+        state.grid.refill(station.random, FOOD_POOL);
+        discardPythons(station, state);
+    }
+
+    /** 某格食物格的 X 坐标。 */
+    private static double cellX(StationState state, int cell) {
+        return state.baseX + 0.5D + StationTower.cellOffsetX(cell);
+    }
+
+    /** 某格食物格的 Z 坐标。 */
+    private static double cellZ(StationState state, int cell) {
+        return state.baseZ + 0.5D + StationTower.cellOffsetZ(cell);
+    }
+
+    /** 按九格状态补齐/回收黄金巨蟒实体（读档、区块重载后自愈）。 */
+    private void ensurePythons(ServerLevel station, StationState state) {
+        double y = StationTower.platformY(state.platformFloor) + StationTower.PLATFORM_HEIGHT;
+        for (int cell = 0; cell < StationFoodGrid.CELLS; cell++) {
+            boolean wantPython = state.grid.kind(cell) == StationFoodGrid.Kind.PYTHON;
+            UUID id = state.pythonIds.get(cell);
+            Entity existing = id == null ? null : station.getEntity(id);
+            boolean alive = existing instanceof StationGoldenPythonEntity && !existing.isRemoved();
+            if (wantPython && !alive) {
+                if (!station.hasChunkAt(new BlockPos((int) cellX(state, cell), (int) y, (int) cellZ(state, cell)))) {
+                    continue; // 区块未加载，等加载后再补
+                }
+                StationGoldenPythonEntity python = StationRegistries.STATION_GOLDEN_PYTHON.get().create(station);
+                if (python == null) {
+                    continue;
+                }
+                python.setStationOwner(state.owner);
+                python.setCellIndex(cell);
+                python.moveTo(cellX(state, cell), y, cellZ(state, cell), 0.0F, 0.0F);
+                if (station.addFreshEntity(python)) {
+                    state.pythonIds.put(cell, python.getUUID());
+                }
+            } else if (!wantPython && alive) {
+                existing.discard();
+                state.pythonIds.remove(cell);
+            } else if (wantPython && alive) {
+                // 平台移动后跟随
+                if (Math.abs(existing.getY() - y) > 0.05D) {
+                    existing.moveTo(cellX(state, cell), y, cellZ(state, cell), existing.getYRot(), existing.getXRot());
+                    existing.setDeltaMovement(Vec3.ZERO);
+                }
+            }
         }
     }
 
-    /** 服务端每 tick 驱动：到期/老板消失溃散、平台下降、捕获校验、定时同步。 */
+    /** 清掉全部蟒实体（刷新/溃散时）。 */
+    private void discardPythons(ServerLevel station, StationState state) {
+        for (UUID id : new ArrayList<>(state.pythonIds.values())) {
+            Entity entity = station.getEntity(id);
+            if (entity != null) {
+                entity.discard();
+            }
+        }
+        state.pythonIds.clear();
+    }
+
+    /** 检查「全部食物被取走」→ 木碗全变黄金巨蟒（需求 8）。 */
+    private void checkAllFoodGone(ServerLevel station, StationState state) {
+        if (!state.grid.allFoodGone()) {
+            return;
+        }
+        int converted = state.grid.convertBowlsToPythons();
+        if (converted <= 0) {
+            return;
+        }
+        ensurePythons(station, state);
+        FoodPlatformEntity platform = platformEntity(station, state);
+        if (platform != null) {
+            syncPlatformData(platform, state);
+        }
+        broadcastStation(station, state, Component.translatable("message.restaurant67.station.pythons"));
+        setDirty();
+    }
+
+    /** 每格变化后统一收尾：转蟒判定 + 平台同步 + 脏标记。 */
+    private void afterGridChanged(ServerLevel station, StationState state) {
+        checkAllFoodGone(station, state);
+        FoodPlatformEntity platform = platformEntity(station, state);
+        if (platform != null) {
+            syncPlatformData(platform, state);
+        }
+        ensurePythons(station, state);
+        setDirty();
+    }
+
+    // ------------------------------------------------------------------
+    // tick 驱动
+    // ------------------------------------------------------------------
+
+    /** 服务端每 tick 驱动：到期溃散、平台下降、取食/饥饿/越层校验、定时同步。 */
     public void tick(MinecraftServer server) {
         if (active.isEmpty()) {
             return;
@@ -275,45 +417,49 @@ public final class StationManager extends SavedData {
                 changed = true;
                 continue;
             }
-            // 平台丢失（区块重载等）时重建
-            Entity existing = state.platformId == null ? null : station.getEntity(state.platformId);
-            FoodPlatformEntity platform;
-            if (existing instanceof FoodPlatformEntity fp && !fp.isRemoved()) {
-                platform = fp;
-            } else {
+            // 平台丢失（区块重载、读档）时重建；区块未加载则等下个 tick
+            FoodPlatformEntity platform = platformEntity(station, state);
+            if (platform == null && station.hasChunkAt(towerPos(state))) {
                 spawnPlatform(station, state);
-                existing = state.platformId == null ? null : station.getEntity(state.platformId);
-                platform = existing instanceof FoodPlatformEntity fp ? fp : null;
+                platform = platformEntity(station, state);
                 changed = true;
             }
-            // 逐层下降；到底重置并补充食物
+            // 逐层下降；到底重置九格并刷新食物
             if (now >= state.nextDescentTick) {
                 state.platformFloor--;
                 if (state.platformFloor < 0) {
                     state.platformFloor = StationTower.FLOORS - 1;
-                    refillFood(state, station);
+                    refillGrid(station, state);
+                } else if (StationConfig.refillOnEachFloor()) {
+                    // 可选：每层都刷新九格（需求 6 的另一种读法）
+                    refillGrid(station, state);
                 }
-                state.nextDescentTick = now + DESCENT_INTERVAL_TICKS;
+                state.nextDescentTick = now + StationConfig.descentIntervalTicks();
                 if (platform != null) {
-                    platform.setPos(state.baseX + 0.5D,
-                            StationTower.standY(state.platformFloor), state.baseZ + 0.5D);
+                    movePlatform(platform, state);
                     syncPlatformData(platform, state);
                 }
+                onFloorArrive(station, state, now);
                 changed = true;
+            } else if (platform != null) {
+                // 位置兜底：顶面必须与楼面齐平
+                if (Math.abs(platform.getY() - StationTower.platformY(state.platformFloor)) > 0.05D) {
+                    movePlatform(platform, state);
+                }
+            }
+            // 黄金巨蟒实体自愈（读档/区块重载）
+            ensurePythons(station, state);
+            // 饥饿处决（需求 4）
+            if (now % 20L == 0L) {
+                checkStarvation(station, state, now);
+            }
+            // 越层回退（需求 3）
+            if (now % 5L == 0L) {
+                enforceFloors(station, state);
             }
             // 捕获校验：死亡/移除/离开站台维度的记录清理
-            Iterator<Captured> it = state.captured.values().iterator();
-            while (it.hasNext()) {
-                Captured record = it.next();
-                Entity entity = station.getEntity(record.id);
-                if (entity == null) {
-                    continue; // 区块未加载，保留记录
-                }
-                if (entity.isRemoved() || (entity instanceof LivingEntity le && le.isDeadOrDying())
-                        || entity.level() != station) {
-                    it.remove();
-                    changed = true;
-                }
+            if (cleanupCaptured(station, state)) {
+                changed = true;
             }
         }
         if (changed) {
@@ -333,8 +479,157 @@ public final class StationManager extends SavedData {
         get(server).tick(server);
     }
 
+    /** 平台到达某层：非玩家实体自动取走一份食物（需求 5）。 */
+    private void onFloorArrive(ServerLevel station, StationState state, long now) {
+        boolean took = false;
+        if (StationConfig.autoFeedMobs()) {
+            for (Captured record : state.captured.values()) {
+                if (record.isPlayer || record.floor != state.platformFloor) {
+                    continue;
+                }
+                Entity entity = station.getEntity(record.id);
+                if (!(entity instanceof LivingEntity living) || living.isDeadOrDying()) {
+                    continue;
+                }
+                int cell = state.grid.firstFood();
+                if (cell < 0) {
+                    break;
+                }
+                state.grid.takeFood(cell);
+                living.heal(FEED_HEAL);
+                record.lastFedTick = now;
+                record.warned = false;
+                took = true;
+            }
+        }
+        if (took) {
+            FoodPlatformEntity platform = platformEntity(station, state);
+            if (platform != null) {
+                syncPlatformData(platform, state);
+            }
+            setDirty();
+        }
+        checkAllFoodGone(station, state);
+    }
+
+    /** 饥饿机制杀：长时间吃不到食物处决（必中，先查中和）。 */
+    private void checkStarvation(ServerLevel station, StationState state, long now) {
+        if (!StationConfig.enforceStarvation()) {
+            return;
+        }
+        long timeout = StationConfig.starveTimeoutTicks();
+        for (Captured record : new ArrayList<>(state.captured.values())) {
+            Entity entity = station.getEntity(record.id);
+            if (!(entity instanceof LivingEntity living) || living.isDeadOrDying()) {
+                continue;
+            }
+            if (record.lastFedTick <= 0L) {
+                record.lastFedTick = now;
+                continue;
+            }
+            long hungry = now - record.lastFedTick;
+            if (hungry >= timeout / 2L && hungry < timeout && !record.warned) {
+                record.warned = true;
+                if (living instanceof ServerPlayer player) {
+                    player.displayClientMessage(
+                            Component.translatable("message.restaurant67.station.starve_warn"), true);
+                }
+            }
+            if (hungry < timeout) {
+                continue;
+            }
+            // 必中反制：被中和则本轮跳过，重新计时
+            if (SureHitNeutralizer.isNeutralized(station, living)) {
+                record.lastFedTick = now;
+                record.warned = false;
+                if (living instanceof ServerPlayer player) {
+                    player.displayClientMessage(
+                            Component.translatable("message.restaurant67.station.starve_neutralized"), true);
+                }
+                continue;
+            }
+            record.lastFedTick = now;
+            record.warned = false;
+            if (living instanceof ServerPlayer player) {
+                player.displayClientMessage(
+                        Component.translatable("message.restaurant67.station.starved"), false);
+                broadcastStation(station, state, Component.translatable(
+                        "message.restaurant67.station.starved_bc", player.getGameProfile().getName()));
+            }
+            forceKill(station, living);
+        }
+    }
+
+    /** 强秒杀：复用 wang_pei（bypass 标签齐全）；若仍存活则 kill() 兜底。 */
+    private static void forceKill(ServerLevel level, LivingEntity entity) {
+        entity.stopRiding();
+        DamageSource source = new DamageSource(level.registryAccess()
+                .registryOrThrow(Registries.DAMAGE_TYPE)
+                .getHolderOrThrow(WANG_PEI));
+        entity.hurt(source, Float.MAX_VALUE);
+        if (!entity.isDeadOrDying() && !entity.isRemoved()) {
+            entity.kill();
+        }
+    }
+
+    /** 越层回退：跑到别人楼层的实体被送回自己楼层（例外走 {@link StationFloorPass}）。 */
+    private void enforceFloors(ServerLevel station, StationState state) {
+        if (!StationConfig.enforceFloorReturn()) {
+            return;
+        }
+        for (Captured record : state.captured.values()) {
+            Entity entity = station.getEntity(record.id);
+            if (entity == null || entity.isRemoved()) {
+                continue;
+            }
+            if (entity instanceof LivingEntity living && living.isDeadOrDying()) {
+                continue;
+            }
+            int current = StationTower.floorAt(entity.getY());
+            if (current == record.floor) {
+                continue;
+            }
+            // 例外：奇异法术拥有者可自由换层（TODO 钩子，本模块不 import 其它模块）
+            if (StationFloorPass.allows(entity)) {
+                continue;
+            }
+            double[] pos = standingPos(state, record.floor, record.id);
+            if (entity instanceof ServerPlayer player) {
+                player.teleportTo(station, pos[0], pos[1], pos[2], player.getYRot(), player.getXRot());
+                player.displayClientMessage(Component.translatable(
+                        "message.restaurant67.station.floor_return", record.floor + 1), true);
+            } else {
+                entity.setPos(pos[0], pos[1], pos[2]);
+                entity.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+    }
+
+    /** 清理已死亡/已离开站台的捕获记录；返回是否有变化。 */
+    private boolean cleanupCaptured(ServerLevel station, StationState state) {
+        boolean changed = false;
+        Iterator<Captured> it = state.captured.values().iterator();
+        while (it.hasNext()) {
+            Captured record = it.next();
+            Entity entity = station.getEntity(record.id);
+            if (entity == null) {
+                continue; // 区块未加载，保留记录
+            }
+            if (entity.isRemoved() || (entity instanceof LivingEntity le && le.isDeadOrDying())
+                    || entity.level() != station) {
+                it.remove();
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    // ------------------------------------------------------------------
+    // 溃散 / 回归
+    // ------------------------------------------------------------------
+
     /**
-     * 领域溃散：捕获者传回原位、清理塔楼/平台/标记结界、移除封闭球。
+     * 领域溃散：捕获者传回原位、清理塔楼/平台/蟒/标记结界、移除封闭球。
      */
     public void collapse(MinecraftServer server, StationState state, String reasonKey) {
         if (active.remove(state.owner) == null) {
@@ -349,15 +644,15 @@ public final class StationManager extends SavedData {
         for (Captured record : state.captured.values()) {
             returnEntity(server, record);
         }
-        // 丢弃平台
-        if (station != null && state.platformId != null) {
-            Entity platform = station.getEntity(state.platformId);
-            if (platform != null) {
-                platform.discard();
-            }
-        }
-        // 清理塔楼
+        // 丢弃平台与黄金巨蟒
         if (station != null) {
+            if (state.platformId != null) {
+                Entity platform = station.getEntity(state.platformId);
+                if (platform != null) {
+                    platform.discard();
+                }
+            }
+            discardPythons(station, state);
             StationTower.clearTower(station, state.baseX, state.baseZ);
         }
         origin.playSound(null, state.ox, state.oy, state.oz,
@@ -365,7 +660,8 @@ public final class StationManager extends SavedData {
         ServerPlayer owner = server.getPlayerList().getPlayer(state.owner);
         if (owner != null) {
             owner.displayClientMessage(Component.translatable(reasonKey), true);
-            owner.getCooldowns().addCooldown(StationRegistries.STATION_TALISMAN.get(), COOLDOWN_TICKS);
+            owner.getCooldowns().addCooldown(StationRegistries.STATION_TALISMAN.get(),
+                    StationConfig.cooldownTicks());
         }
         setDirty();
         syncAll(server);
@@ -416,37 +712,121 @@ public final class StationManager extends SavedData {
         StationNetwork.syncTo(player);
     }
 
+    // ------------------------------------------------------------------
+    // 取食 / 吃蟒 / 联动 API
+    // ------------------------------------------------------------------
+
     /**
-     * 玩家右键平台取食：取走一份食物，上层先吃（平台从顶层下降）。
+     * 玩家右键平台取食（需求 5：玩家手动取；需求 9：只有蟒时就吃蟒）。
      *
-     * @return true 表示成功取食
+     * @return true 表示成功取食/吃蟒
      */
     public boolean takeFood(ServerPlayer player, UUID stationOwner) {
         StationState state = active.get(stationOwner);
         if (state == null || !(player.level() instanceof ServerLevel station)) {
             return false;
         }
-        if (!state.captured.containsKey(player.getUUID()) && !state.owner.equals(player.getUUID())) {
+        boolean isOwner = state.owner.equals(player.getUUID());
+        Captured record = state.captured.get(player.getUUID());
+        if (record == null && !isOwner) {
             return false;
         }
-        if (state.food.isEmpty()) {
-            player.displayClientMessage(Component.translatable("message.restaurant67.station.empty"), true);
+        long now = station.getGameTime();
+        // 严格楼层：平台不在本层时够不着
+        if (record != null && record.floor != state.platformFloor) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.not_my_floor", state.platformFloor + 1), true);
             return false;
         }
-        ItemStack taken = state.food.remove(0);
-        giveFood(player, taken);
-        Entity platform = state.platformId == null ? null : station.getEntity(state.platformId);
-        if (platform instanceof FoodPlatformEntity fp) {
-            syncPlatformData(fp, state);
+        int cell = state.grid.firstFood();
+        if (cell >= 0) {
+            ItemStack taken = state.grid.takeFood(cell);
+            giveFood(player, taken);
+            if (record != null) {
+                record.lastFedTick = now;
+                record.warned = false;
+            }
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.taken", taken.getHoverName()), true);
+            afterGridChanged(station, state);
+            setDirty();
+            return true;
+        }
+        int pythonCell = state.grid.firstPython();
+        if (pythonCell >= 0) {
+            return eatGoldenPythonAt(player, state, pythonCell);
+        }
+        player.displayClientMessage(Component.translatable("message.restaurant67.station.empty"), true);
+        return false;
+    }
+
+    /** 右键黄金巨蟒实体：吃掉（需求 9/10）。 */
+    public boolean eatGoldenPython(ServerPlayer player, StationGoldenPythonEntity python) {
+        if (!(player.level() instanceof ServerLevel station)) {
+            return false;
+        }
+        StationState state = python.getStationOwner() == null ? null : active.get(python.getStationOwner());
+        if (state == null) {
+            state = findStateFor(player.getUUID());
+        }
+        if (state == null) {
+            return false;
+        }
+        int cell = python.getCellIndex();
+        if (state.grid.kind(cell) != StationFoodGrid.Kind.PYTHON) {
+            return false;
+        }
+        return eatGoldenPythonAt(player, state, cell);
+    }
+
+    /** 吃掉第 cell 格的黄金巨蟒：重负面状态 + 该格清空。 */
+    private boolean eatGoldenPythonAt(ServerPlayer player, StationState state, int cell) {
+        if (!(player.level() instanceof ServerLevel station)) {
+            return false;
+        }
+        Captured record = state.captured.get(player.getUUID());
+        if (record != null && record.floor != state.platformFloor) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.not_my_floor", state.platformFloor + 1), true);
+            return false;
+        }
+        // 必中反制：被中和时蟒保留
+        if (SureHitNeutralizer.isNeutralized(station, player)) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.python_neutralized"), true);
+            return false;
+        }
+        // 严重负面状态
+        player.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 1200, 2));
+        player.addEffect(new MobEffectInstance(MobEffects.POISON, 600, 2));
+        player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 1200, 2));
+        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 1200, 2));
+        player.addEffect(new MobEffectInstance(MobEffects.HUNGER, 1200, 3));
+        player.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 300, 0));
+        player.addEffect(new MobEffectInstance(MobEffects.DIG_SLOWDOWN, 1200, 1));
+        // 该格变空（需求 10）
+        state.grid.clearCell(cell);
+        UUID pythonId = state.pythonIds.remove(cell);
+        if (pythonId != null) {
+            Entity python = station.getEntity(pythonId);
+            if (python != null) {
+                python.discard();
+            }
+        }
+        long now = station.getGameTime();
+        if (record != null) {
+            record.lastFedTick = now;
+            record.warned = false;
         }
         player.displayClientMessage(Component.translatable(
-                "message.restaurant67.station.taken", taken.getHoverName()), true);
+                "message.restaurant67.station.python_eaten").withStyle(ChatFormatting.DARK_GREEN), true);
+        afterGridChanged(station, state);
         setDirty();
         return true;
     }
 
     /**
-     * sorcery 联动 API：把站台内的玩家传送到指定楼层。
+     * sorcery 联动 API：把站台内的玩家传送到指定楼层（奇异法术拥有者的自由换层通道）。
      *
      * @param floor 目标楼层（0 为底层，FLOORS-1 为顶层）
      * @return true 表示传送成功
@@ -474,9 +854,9 @@ public final class StationManager extends SavedData {
     }
 
     /**
-     * sorcery 联动 API：把上层平台的食物传送过来。
+     * sorcery 联动 API：把上层平台的食物传送过来（最多 {@link #STEAL_BATCH} 份）。
      *
-     * <p>仅当平台当前楼层高于玩家所在楼层且有食物时生效，最多搬运 {@link #STEAL_BATCH} 份。
+     * <p>被搬走的格同样变成空木碗；九格见底时触发黄金巨蟒替换。
      *
      * @return 实际搬运的食物份数（0 表示无上层食物）
      */
@@ -487,21 +867,25 @@ public final class StationManager extends SavedData {
         }
         Captured record = state.captured.get(player.getUUID());
         int playerFloor = record != null ? record.floor : 0;
-        if (state.platformFloor <= playerFloor || state.food.isEmpty()) {
+        if (state.platformFloor <= playerFloor || state.grid.allFoodGone()) {
             player.displayClientMessage(Component.translatable("message.restaurant67.station.steal_none"), true);
             return 0;
         }
         int taken = 0;
-        while (taken < STEAL_BATCH && !state.food.isEmpty()) {
-            giveFood(player, state.food.remove(0));
+        int cell = state.grid.firstFood();
+        while (taken < STEAL_BATCH && cell >= 0) {
+            giveFood(player, state.grid.takeFood(cell));
             taken++;
+            cell = state.grid.firstFood();
         }
         ServerLevel station = stationLevel(player.getServer());
         if (station != null) {
-            Entity platform = state.platformId == null ? null : station.getEntity(state.platformId);
-            if (platform instanceof FoodPlatformEntity fp) {
-                syncPlatformData(fp, state);
+            long now = station.getGameTime();
+            if (record != null) {
+                record.lastFedTick = now;
+                record.warned = false;
             }
+            afterGridChanged(station, state);
         }
         player.displayClientMessage(Component.translatable(
                 "message.restaurant67.station.steal_ok", taken), true);
@@ -519,10 +903,66 @@ public final class StationManager extends SavedData {
         return null;
     }
 
+    /** 按方块坐标找所在塔楼的站台。 */
+    public StationState findStateByPos(ServerLevel level, BlockPos pos) {
+        if (level.dimension() != STATION_DIM) {
+            return null;
+        }
+        for (StationState state : active.values()) {
+            if (StationTower.insideTower(state.baseX, state.baseZ, pos)) {
+                return state;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 楼层权限判定（需求 1）：越层放置/破坏方块返回 false。
+     *
+     * <p>只在站台塔楼范围内生效；老板本人与管理员（权限 2）不受限。
+     */
+    public static boolean mayModifyBlock(ServerLevel level, Player player, BlockPos pos) {
+        if (player == null || level == null || pos == null) {
+            return true;
+        }
+        if (level.dimension() != STATION_DIM || !StationConfig.enforceFloorProtection()) {
+            return true;
+        }
+        StationManager manager = get(level);
+        StationState state = manager.findStateByPos(level, pos);
+        if (state == null) {
+            return true;
+        }
+        if (player instanceof ServerPlayer serverPlayer && serverPlayer.hasPermissions(2)) {
+            return true;
+        }
+        if (state.owner.equals(player.getUUID())) {
+            return true;
+        }
+        Captured record = state.captured.get(player.getUUID());
+        if (record == null) {
+            return false;
+        }
+        int blockFloor = StationTower.floorAtBlock(pos.getY());
+        return blockFloor >= 0 && record.floor == blockFloor;
+    }
+
     /** 给玩家食物：进背包，满则掉落脚下。 */
     private static void giveFood(ServerPlayer player, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return;
+        }
         if (!player.getInventory().add(stack)) {
             player.spawnAtLocation(stack);
+        }
+    }
+
+    /** 向该站台内的所有玩家播报系统消息。 */
+    private static void broadcastStation(ServerLevel station, StationState state, Component message) {
+        for (ServerPlayer player : station.players()) {
+            if (state.captured.containsKey(player.getUUID()) || state.owner.equals(player.getUUID())) {
+                player.sendSystemMessage(message);
+            }
         }
     }
 
@@ -552,7 +992,9 @@ public final class StationManager extends SavedData {
         }
     }
 
-    // ---- 持久化 ----
+    // ------------------------------------------------------------------
+    // 持久化
+    // ------------------------------------------------------------------
 
     @Override
     public CompoundTag save(CompoundTag tag) {
@@ -574,15 +1016,9 @@ public final class StationManager extends SavedData {
             entry.putLong("EndTick", state.endTick);
             entry.putLong("NextDescent", state.nextDescentTick);
             entry.putInt("PlatformFloor", state.platformFloor);
-            // 食物按 id+count 持久化（原版简单食物，无 NBT）
-            ListTag food = new ListTag();
-            for (ItemStack stack : state.food) {
-                CompoundTag f = new CompoundTag();
-                f.putString("Id", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-                f.putInt("Count", stack.getCount());
-                food.add(f);
-            }
-            entry.put("Food", food);
+            CompoundTag gridTag = new CompoundTag();
+            state.grid.save(gridTag);
+            entry.put("Grid", gridTag);
             ListTag captured = new ListTag();
             for (Captured record : state.captured.values()) {
                 CompoundTag c = new CompoundTag();
@@ -595,6 +1031,7 @@ public final class StationManager extends SavedData {
                 c.putFloat("Pitch", record.pitch);
                 c.putInt("Floor", record.floor);
                 c.putBoolean("Player", record.isPlayer);
+                c.putLong("LastFed", record.lastFedTick);
                 captured.add(c);
             }
             entry.put("Captured", captured);
@@ -632,11 +1069,8 @@ public final class StationManager extends SavedData {
                     entry.getLong("StartTick"), entry.getLong("EndTick"));
             state.nextDescentTick = entry.getLong("NextDescent");
             state.platformFloor = entry.getInt("PlatformFloor");
-            ListTag food = entry.getList("Food", Tag.TAG_COMPOUND);
-            for (int j = 0; j < food.size(); j++) {
-                CompoundTag f = food.getCompound(j);
-                Item item = BuiltInRegistries.ITEM.get(new ResourceLocation(f.getString("Id")));
-                state.food.add(new ItemStack(item, Math.max(1, f.getInt("Count"))));
+            if (entry.contains("Grid", Tag.TAG_COMPOUND)) {
+                state.grid.load(entry.getCompound("Grid"));
             }
             ListTag captured = entry.getList("Captured", Tag.TAG_COMPOUND);
             for (int j = 0; j < captured.size(); j++) {
@@ -645,6 +1079,7 @@ public final class StationManager extends SavedData {
                         c.getDouble("X"), c.getDouble("Y"), c.getDouble("Z"),
                         c.getFloat("Yaw"), c.getFloat("Pitch"),
                         c.getInt("Floor"), c.getBoolean("Player"));
+                record.lastFedTick = c.getLong("LastFed");
                 state.captured.put(record.id, record);
             }
             manager.active.put(state.owner, state);
@@ -675,10 +1110,13 @@ public final class StationManager extends SavedData {
         public final long endTick;
         public long nextDescentTick;
         public int platformFloor;
-        public final List<ItemStack> food = new ArrayList<>();
+        /** 3×3 九格食物状态。 */
+        public final StationFoodGrid grid = new StationFoodGrid();
         public final Map<UUID, Captured> captured = new HashMap<>();
         /** 平台实体 UUID（运行期，读档后重建）。 */
         public UUID platformId;
+        /** 黄金巨蟒：格位 -> 实体 UUID（运行期，读档后按九格状态重建）。 */
+        public final Map<Integer, UUID> pythonIds = new HashMap<>();
 
         public StationState(UUID owner, String originDimension, double ox, double oy, double oz,
                             float oyaw, float opitch, int regionIndex, int baseX, int baseZ,
@@ -709,6 +1147,10 @@ public final class StationManager extends SavedData {
         public final float pitch;
         public int floor;
         public final boolean isPlayer;
+        /** 最近一次吃到东西的 gameTime（饥饿计时）。 */
+        public long lastFedTick;
+        /** 是否已经发过「快饿死了」的提醒。 */
+        public boolean warned;
 
         public Captured(UUID id, String originDimension, double x, double y, double z,
                         float yaw, float pitch, int floor, boolean isPlayer) {

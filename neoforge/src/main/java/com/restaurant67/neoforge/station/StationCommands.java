@@ -7,12 +7,12 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
 /**
- * DEV 测试指令：/r67station deploy|collapse|floor &lt;n&gt;|steal|info。
+ * DEV 测试指令：/r67station deploy|collapse|floor &lt;n&gt;|steal|info|cells|python|starve。
  */
 @EventBusSubscriber(modid = R67Constants.MOD_ID, bus = EventBusSubscriber.Bus.GAME)
 public final class StationCommands {
@@ -61,7 +61,61 @@ public final class StationCommands {
                     player.displayClientMessage(Component.literal(
                             "楼层=" + (record != null ? record.floor + 1 : "?")
                                     + " 平台楼层=" + (state.platformFloor + 1)
-                                    + " 食物=" + state.food.size()), false);
+                                    + " 食物=" + state.grid.foodCount()
+                                    + " 蟒=" + state.grid.pythonCount()), false);
+                    return 1;
+                }))
+                .then(Commands.literal("cells").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    StationManager.StationState state = StationManager.get(player.getServer())
+                            .findStateFor(player.getUUID());
+                    if (state == null) {
+                        player.displayClientMessage(Component.literal("不在任何站台内"), false);
+                        return 0;
+                    }
+                    for (int row = 0; row < StationFoodGrid.SIZE; row++) {
+                        StringBuilder line = new StringBuilder("格 " + (row + 1) + ": ");
+                        for (int col = 0; col < StationFoodGrid.SIZE; col++) {
+                            line.append(state.grid.kind(row * StationFoodGrid.SIZE + col).name()).append(' ');
+                        }
+                        player.displayClientMessage(Component.literal(line.toString()), false);
+                    }
+                    return 1;
+                }))
+                // DEV：把本层九格食物清空 → 触发木碗变黄金巨蟒
+                .then(Commands.literal("python").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    StationManager.StationState state = StationManager.get(player.getServer())
+                            .findStateFor(player.getUUID());
+                    if (state == null) {
+                        player.displayClientMessage(Component.literal("不在任何站台内"), false);
+                        return 0;
+                    }
+                    int cell = state.grid.firstFood();
+                    while (cell >= 0) {
+                        state.grid.takeFood(cell);
+                        cell = state.grid.firstFood();
+                    }
+                    int converted = state.grid.convertBowlsToPythons();
+                    player.displayClientMessage(Component.literal("已转换 " + converted + " 格黄金巨蟒（下个 tick 生成实体）"), false);
+                    return converted;
+                }))
+                // DEV：立即触发一次饥饿处决
+                .then(Commands.literal("starve").executes(ctx -> {
+                    ServerPlayer player = ctx.getSource().getPlayerOrException();
+                    StationManager.StationState state = StationManager.get(player.getServer())
+                            .findStateFor(player.getUUID());
+                    if (state == null) {
+                        player.displayClientMessage(Component.literal("不在任何站台内"), false);
+                        return 0;
+                    }
+                    StationManager.Captured record = state.captured.get(player.getUUID());
+                    if (record == null) {
+                        player.displayClientMessage(Component.literal("你不是被捕获者"), false);
+                        return 0;
+                    }
+                    record.lastFedTick = player.level().getGameTime() - StationConfig.starveTimeoutTicks();
+                    player.displayClientMessage(Component.literal("已把饥饿计时清零，下个检查点处决"), false);
                     return 1;
                 })));
     }

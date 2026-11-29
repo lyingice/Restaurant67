@@ -28,6 +28,11 @@ public final class StationTower {
     /** 相邻站台区域 X 间距，避免塔楼重叠。 */
     public static final int REGION_SPACING = 64;
 
+    /** 3×3 食物格的相邻格间距（格）。 */
+    public static final int CELL_SPACING = 2;
+    /** 食物平台厚度（格）；平台顶面与楼层地面齐平，玩家可以直接踩上去。 */
+    public static final double PLATFORM_HEIGHT = 0.25D;
+
     /** 主世界标记结界半径（格）。 */
     public static final int MARKER_RADIUS = 16;
     /** 主世界标记结界高度（格）。 */
@@ -44,6 +49,55 @@ public final class StationTower {
     /** 第 floor 层站立面 Y（楼板顶面）。 */
     public static int standY(int floor) {
         return slabY(floor) + 1;
+    }
+
+    /** 平台实体 Y：顶面与该层地面（楼板顶面）齐平。 */
+    public static double platformY(int floor) {
+        return standY(floor) - PLATFORM_HEIGHT;
+    }
+
+    /** 给定 Y 落在哪一层（层高连续覆盖）；超出塔楼范围返回 -1。 */
+    public static int floorAt(double y) {
+        for (int f = 0; f < FLOORS; f++) {
+            double base = slabY(f);
+            if (y >= base && y < base + FLOOR_HEIGHT) {
+                return f;
+            }
+        }
+        return -1;
+    }
+
+    /** 方块 Y 落在哪一层；超出塔楼范围返回 -1。 */
+    public static int floorAtBlock(int y) {
+        for (int f = 0; f < FLOORS; f++) {
+            int base = slabY(f);
+            if (y >= base && y < base + FLOOR_HEIGHT) {
+                return f;
+            }
+        }
+        return -1;
+    }
+
+    /** 方块是否落在该塔楼范围内（含外墙一圈与顶盖/底部冗余）。 */
+    public static boolean insideTower(int baseX, int baseZ, BlockPos pos) {
+        long dx = pos.getX() - baseX;
+        long dz = pos.getZ() - baseZ;
+        long limit = (long) (OUTER_RADIUS + 1) * (OUTER_RADIUS + 1);
+        if (dx * dx + dz * dz > limit) {
+            return false;
+        }
+        int y = pos.getY();
+        return y >= BASE_Y - 2 && y <= BASE_Y + FLOORS * FLOOR_HEIGHT + 2;
+    }
+
+    /** 3×3 食物格第 cell 格的 X 偏移（-2/0/+2）。 */
+    public static int cellOffsetX(int cell) {
+        return (cell % 3 - 1) * CELL_SPACING;
+    }
+
+    /** 3×3 食物格第 cell 格的 Z 偏移（-2/0/+2）。 */
+    public static int cellOffsetZ(int cell) {
+        return (cell / 3 - 1) * CELL_SPACING;
     }
 
     /** 生成塔楼：楼板环 + 外墙壳 + 每层海晶灯 + 顶盖。 */

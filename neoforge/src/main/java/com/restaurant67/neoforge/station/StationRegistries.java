@@ -1,17 +1,19 @@
 package com.restaurant67.neoforge.station;
 
 import com.restaurant67.common.R67Constants;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.Rarity;
 import net.neoforged.bus.api.IEventBus;
-import net.minecraft.core.registries.Registries;
+import net.neoforged.fml.ModLoadingContext;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * 饥饿站台模块自带注册（物品/实体）。lead 集成时调用 {@link #register(IEventBus)}。
+ * 饥饿站台模块自带注册（物品/实体 + 模块配置）。lead 集成时调用 {@link #register(IEventBus)}。
  * 不修改任何共享注册类。
  */
 public final class StationRegistries {
@@ -27,23 +29,38 @@ public final class StationRegistries {
             "station_talisman",
             () -> new StationTalismanItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
 
-    /** 食物平台：承载食物沿中央竖井逐层下降，不存档，随站台重建。 */
+    /** 食物平台：3×3 食物格承载板，沿中央竖井逐层下降；可被踩上去站立，不存档，随站台重建。 */
     public static final DeferredHolder<EntityType<?>, EntityType<FoodPlatformEntity>> FOOD_PLATFORM = ENTITY_TYPES.register(
             "food_platform",
             () -> EntityType.Builder.<FoodPlatformEntity>of(FoodPlatformEntity::new, MobCategory.MISC)
-                    .sized(2.0F, 0.25F)
+                    .sized(6.0F, 0.25F)
                     .clientTrackingRange(8)
                     .updateInterval(20)
                     .noSave()
                     .fireImmune()
                     .build("food_platform"));
 
+    /** 站台版黄金巨蟒：九格食物吃光后由空木碗变来，可吃（重负面状态）。 */
+    public static final DeferredHolder<EntityType<?>, EntityType<StationGoldenPythonEntity>> STATION_GOLDEN_PYTHON =
+            ENTITY_TYPES.register(
+                    "station_golden_python",
+                    () -> EntityType.Builder.<StationGoldenPythonEntity>of(
+                                    StationGoldenPythonEntity::new, MobCategory.MISC)
+                            .sized(1.1F, 0.75F)
+                            .clientTrackingRange(8)
+                            .updateInterval(20)
+                            .noSave()
+                            .fireImmune()
+                            .build("station_golden_python"));
+
     private StationRegistries() {
     }
 
-    /** 模组构造阶段把本模块 DeferredRegister 接入 MOD 总线。 */
+    /** 模组构造阶段把本模块 DeferredRegister 接入 MOD 总线，并注册模块自带配置。 */
     public static void register(IEventBus modBus) {
         ITEMS.register(modBus);
         ENTITY_TYPES.register(modBus);
+        // 模块自带配置（不改 R67Config）：SERVER 类型与共享 COMMON 配置互不冲突
+        ModLoadingContext.get().getActiveContainer().registerConfig(ModConfig.Type.SERVER, StationConfig.SPEC);
     }
 }

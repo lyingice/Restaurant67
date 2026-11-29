@@ -8,7 +8,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * 饥饿站台客户端 MOD 总线事件：注册平台模型层与实体渲染器。
+ * 饥饿站台客户端 MOD 总线事件：注册平台/黄金巨蟒的模型层与实体渲染器。
  */
 @Mod.EventBusSubscriber(modid = R67Constants.MOD_ID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.MOD)
@@ -20,10 +20,14 @@ public final class StationClientEvents {
     @SubscribeEvent
     public static void onRegisterLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
         event.registerLayerDefinition(FoodPlatformModel.LAYER_LOCATION, FoodPlatformModel::createBodyLayer);
+        event.registerLayerDefinition(StationGoldenPythonModel.LAYER_LOCATION,
+                StationGoldenPythonModel::createBodyLayer);
     }
 
     @SubscribeEvent
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(StationRegistries.FOOD_PLATFORM.get(), FoodPlatformRenderer::new);
+        event.registerEntityRenderer(StationRegistries.STATION_GOLDEN_PYTHON.get(),
+                StationGoldenPythonRenderer::new);
     }
 }

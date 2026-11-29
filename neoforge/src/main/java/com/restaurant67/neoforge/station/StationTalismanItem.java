@@ -46,7 +46,7 @@ public class StationTalismanItem extends Item {
         if (!manager.deploy(serverPlayer)) {
             return InteractionResultHolder.fail(stack);
         }
-        serverPlayer.getCooldowns().addCooldown(this, StationManager.COOLDOWN_TICKS);
+        serverPlayer.getCooldowns().addCooldown(this, StationConfig.cooldownTicks());
         serverPlayer.displayClientMessage(
                 Component.translatable("message.restaurant67.station.deploy"), true);
         return InteractionResultHolder.success(stack);
@@ -56,5 +56,6 @@ public class StationTalismanItem extends Item {
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag) {
         tooltip.add(Component.translatable("tooltip.restaurant67.station.line1").withStyle(ChatFormatting.WHITE));
         tooltip.add(Component.translatable("tooltip.restaurant67.station.line2").withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("tooltip.restaurant67.station.line3").withStyle(ChatFormatting.DARK_GRAY));
     }
 }
