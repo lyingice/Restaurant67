@@ -3,6 +3,7 @@ package com.restaurant67.forge.network;
 import com.restaurant67.common.DomainState;
 import com.restaurant67.common.R67Constants;
 import com.restaurant67.forge.DomainManager;
+import com.restaurant67.forge.SimpleDomainManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -24,8 +25,8 @@ import java.util.Optional;
  */
 public final class R67Network {
 
-    /** 协议版本：v2 新增客户端坐姿学习 C2S 包。 */
-    private static final String PROTOCOL_VERSION = "2";
+    /** 协议版本：v3 新增简易领域同步包。 */
+    private static final String PROTOCOL_VERSION = "3";
 
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(R67Constants.MOD_ID, "domain_sync"),
@@ -55,6 +56,12 @@ public final class R67Network {
                 SitLearnPacket::decode,
                 SitLearnPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        // 服务器 -> 客户端：简易领域圆心/半径同步（#4 粒子圆环）
+        CHANNEL.registerMessage(2, SimpleDomainSyncPacket.class,
+                SimpleDomainSyncPacket::encode,
+                SimpleDomainSyncPacket::decode,
+                SimpleDomainSyncPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     /** 客户端向服务器发送坐姿类型学习结果。 */
@@ -69,12 +76,23 @@ public final class R67Network {
             return;
         }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), collect(server));
+        // 简易领域随登录/换维度/重生一并下发，客户端据此重建粒子圆环
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), collectSimple(server));
     }
 
     /** 向该维度的所有玩家广播全量快照（deploy/collapse 后调用）。 */
     public static void syncDimension(ServerLevel level) {
         MinecraftServer server = level.getServer();
         DomainSyncPacket packet = collect(server);
+        for (ServerPlayer player : level.players()) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
+    }
+
+    /** 向该维度的所有玩家广播简易领域快照（激活/衰减/失效时调用）。 */
+    public static void syncSimpleDimension(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        SimpleDomainSyncPacket packet = collectSimple(server);
         for (ServerPlayer player : level.players()) {
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
         }
@@ -91,5 +109,18 @@ public final class R67Network {
             }
         }
         return new DomainSyncPacket(entries);
+    }
+
+    /** 汇总所有维度的活跃简易领域；半径取当前 integrity 换算值。 */
+    private static SimpleDomainSyncPacket collectSimple(MinecraftServer server) {
+        List<SimpleDomainSyncPacket.Ring> rings = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            for (SimpleDomainManager.SimpleDomainState state
+                    : SimpleDomainManager.get(level).activeDomains()) {
+                rings.add(new SimpleDomainSyncPacket.Ring(
+                        state.dimension, state.cx, state.cy, state.cz, state.radius()));
+            }
+        }
+        return new SimpleDomainSyncPacket(rings);
     }
 }

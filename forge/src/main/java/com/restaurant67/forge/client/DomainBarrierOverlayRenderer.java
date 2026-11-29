@@ -103,6 +103,7 @@ public final class DomainBarrierOverlayRenderer {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientDomainCache.clear();
+        ClientSimpleDomainCache.clear();
     }
 
     /** 绘制微膨胀立方体；六个面均为外向法线，贴合实心方块外观。 */

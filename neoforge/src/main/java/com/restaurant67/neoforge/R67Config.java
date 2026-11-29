@@ -16,6 +16,7 @@ public final class R67Config {
     public static final ModConfigSpec.BooleanValue AFFECT_PLAYERS;
     public static final ModConfigSpec.BooleanValue OWNER_IMMUNE;
     public static final ModConfigSpec.BooleanValue USE_TAG_WHITELIST;
+    public static final ModConfigSpec.BooleanValue BARRIER_BREAKABLE_CREATIVE;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -34,14 +35,17 @@ public final class R67Config {
                 .comment("Safety cap of active domains per dimension. Each player is limited to 1 by owner key.")
                 .defineInRange("maxActive", R67Constants.DEFAULT_MAX_ACTIVE, 1, 64);
         AFFECT_PLAYERS = builder
-                .comment("Whether players inside the domain are controlled too.")
-                .define("affectPlayers", false);
+                .comment("领域内玩家是否也会被捕获（坐上餐桌并被迫进食）。")
+                .define("affectPlayers", true);
         OWNER_IMMUNE = builder
-                .comment("Whether the domain owner is immune to control.")
-                .define("ownerImmune", true);
+                .comment("领域主人是否免疫控制。")
+                .define("ownerImmune", false);
         USE_TAG_WHITELIST = builder
                 .comment("If true, only entities in restaurant67:domain_controllable are controlled.")
                 .define("useTagWhitelist", false);
+        BARRIER_BREAKABLE_CREATIVE = builder
+                .comment("创造模式玩家是否可以破坏领域结界方块。")
+                .define("barrierBreakableCreative", true);
 
         builder.pop();
         SPEC = builder.build();

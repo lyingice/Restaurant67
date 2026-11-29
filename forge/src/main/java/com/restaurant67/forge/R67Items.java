@@ -21,6 +21,20 @@ public final class R67Items {
                     .stacksTo(1)
                     .rarity(Rarity.UNCOMMON)));
 
+    /** 简易领域符（#4）：右键激活玩家的简易领域。 */
+    public static final RegistryObject<Item> SIMPLE_DOMAIN_TALISMAN = ITEMS.register(
+            "simple_domain_talisman",
+            () -> new SimpleDomainTalismanItem(new Item.Properties()
+                    .stacksTo(1)
+                    .rarity(Rarity.RARE)));
+
+    /** 落花之情符（#5）：右键授予自身落花之情效果。 */
+    public static final RegistryObject<Item> FALLING_BLOSSOM_CHARM = ITEMS.register(
+            "falling_blossom_charm",
+            () -> new FallingBlossomCharmItem(new Item.Properties()
+                    .stacksTo(16)
+                    .rarity(Rarity.UNCOMMON)));
+
     private R67Items() {
     }
 }

@@ -21,6 +21,10 @@ public final class R67Effects {
     public static final RegistryObject<MobEffect> JINSHI_67 =
             EFFECTS.register("jinshi_67", JinshiMobEffect::new);
 
+    /** 落花之情（#5）：持有期间自动抵消术式必中。 */
+    public static final RegistryObject<MobEffect> FALLING_BLOSSOM =
+            EFFECTS.register("falling_blossom", FallingBlossomMobEffect::new);
+
     private R67Effects() {
     }
 }

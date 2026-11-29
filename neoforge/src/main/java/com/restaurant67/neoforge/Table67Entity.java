@@ -5,14 +5,21 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.loading.FMLEnvironment;
 
+import java.util.UUID;
+
 /**
- * 67餐桌展示实体：桌+椅模型，无碰撞、无重力、不可交互，不写入存档。
- * 餐桌跟随领域生命周期，由 {@link DomainManager} 生成与清理。
+ * 67餐桌展示实体：桌+椅模型，无碰撞、无重力，不写入存档。
+ * 玩家可右键餐桌主动进食；餐桌跟随领域生命周期，由 {@link DomainManager} 生成与清理。
  */
 public class Table67Entity extends Entity {
 
@@ -29,6 +36,9 @@ public class Table67Entity extends Entity {
     /** 同步到客户端的整体缩放（按被捕获生物体积计算）。 */
     private static final EntityDataAccessor<Float> DATA_SCALE =
             SynchedEntityData.defineId(Table67Entity.class, EntityDataSerializers.FLOAT);
+
+    /** 所属领域主人；仅服务端使用，随餐桌重建重新设置。 */
+    private UUID domainOwner;
 
     public Table67Entity(EntityType<?> type, Level level) {
         super(type, level);
@@ -48,6 +58,33 @@ public class Table67Entity extends Entity {
 
     public float getTableScale() {
         return this.entityData.get(DATA_SCALE);
+    }
+
+    /** 设置所属领域主人（服务端生成时写入）。 */
+    public void setDomainOwner(UUID domainOwner) {
+        this.domainOwner = domainOwner;
+    }
+
+    /** 所属领域主人 UUID；可能为 null（客户端或尚未绑定）。 */
+    public UUID getDomainOwner() {
+        return this.domainOwner;
+    }
+
+    /**
+     * 玩家右键餐桌：对点击者做一次进食判定（#other）。
+     * 客户端返回 SUCCESS 以触发挥手动画，实际判定只在服务端执行。
+     */
+    @Override
+    public InteractionResult interact(Player player, InteractionHand hand) {
+        if (this.level().isClientSide) {
+            return InteractionResult.SUCCESS;
+        }
+        if (!(this.level() instanceof ServerLevel level) || !(player instanceof ServerPlayer serverPlayer)) {
+            return InteractionResult.PASS;
+        }
+        return DomainManager.get(level).tryPlayerEat(serverPlayer, this)
+                ? InteractionResult.SUCCESS
+                : InteractionResult.PASS;
     }
 
     /**
@@ -92,7 +129,8 @@ public class Table67Entity extends Entity {
 
     @Override
     public boolean isPickable() {
-        return false;
+        // 允许准星命中并右键（玩家主动进食）
+        return true;
     }
 
     @Override

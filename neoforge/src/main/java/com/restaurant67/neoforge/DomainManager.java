@@ -49,6 +49,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -76,6 +77,9 @@ public class DomainManager extends SavedData {
     private static final String TAG_COOLDOWNS = "CooldownUntil";
     private static final String TAG_BARRIERS = "Barriers";
     private static final String TAG_EAT_STATES = "EatStates";
+    private static final String TAG_RELEASED = "ReleasedEntities";
+    private static final String TAG_HEALTH_STATES = "HealthStates";
+    private static final String TAG_GROUPS = "DomainGroups";
 
     private static final int EFFECT_DURATION = 60;
     private static final int EFFECT_REFRESH_THRESHOLD = 20;
@@ -89,13 +93,23 @@ public class DomainManager extends SavedData {
     /** 进石效果持续时间（刷新）。 */
     private static final int JINSHI_DURATION = 400;
 
+    /** #3：老板血量检测间隔（tick）。 */
+    private static final int HEALTH_CHECK_INTERVAL = 100;
+    /** #3：血量比例中等跌落时缩短的领域时长（tick）。 */
+    private static final long HEALTH_DROP_PENALTY_TICKS = 200L;
+    /** #3：中等跌落阈值。 */
+    private static final float HEALTH_DROP_THRESHOLD = 0.25F;
+    /** #3：残血立即溃散阈值。 */
+    private static final float HEALTH_COLLAPSE_THRESHOLD = 0.2F;
+
+    /** 玩家完整吃完所需的成功进食次数（N 次成功→存活并免疫该领域）。 */
+    public static final int PLAYER_MEAL_SUCCESSES = 3;
+
     /** 餐桌缩放基准：宽 0.6、高 1.8 的生物对应 scale=1。 */
     private static final double TABLE_BASE_WIDTH = 0.6D;
     private static final double TABLE_BASE_HEIGHT = 1.8D;
     private static final double TABLE_SCALE_MIN = 0.5D;
     private static final double TABLE_SCALE_MAX = 6.0D;
-    /** 椅面高度系数（15/16，可调）：餐桌 y + 0.94*scale 即生物落座高度。 */
-    private static final double SEAT_HEIGHT_FACTOR = 0.55D;
     /** 结界仅在领域最后 100tick(5s) 迅速崩溃，其余时间保持完整。 */
     private static final long BARRIER_COLLAPSE_WINDOW = 100L;
     /** 展开后结界渐建窗口（tick）：溃散倒放，逐步替换空气长满球壳。 */
@@ -138,6 +152,15 @@ public class DomainManager extends SavedData {
     /** 实体 UUID -> 进食进度。 */
     private final Map<UUID, EatState> eatStates = new HashMap<>();
 
+    /** owner UUID -> 已完整吃完、存活并免疫该领域的实体 UUID（玩家）。 */
+    private final Map<UUID, Set<UUID>> releasedByOwner = new HashMap<>();
+
+    /** owner UUID -> 上次血量检测的比例（#3）。 */
+    private final Map<UUID, Float> lastHealthFrac = new HashMap<>();
+
+    /** owner UUID -> 上次血量检测的 gameTime（#3）。 */
+    private final Map<UUID, Long> lastHealthCheckTick = new HashMap<>();
+
     /** owner UUID -> 该封闭领域生成的结界方块坐标。 */
     private final Map<UUID, List<BlockPos>> barrierByOwner = new HashMap<>();
 
@@ -146,11 +169,58 @@ public class DomainManager extends SavedData {
     /** 待渐建的结界坐标（展开时计算，按建立窗口逐步放置）。 */
     private final Map<UUID, List<BlockPos>> barrierPending = new HashMap<>();
 
+    /** #23 合并结界组：groupId -> 组状态。 */
+    private final Map<UUID, GroupState> groups = new HashMap<>();
+    /** #23 owner UUID -> 所属合并组 ID。 */
+    private final Map<UUID, UUID> groupByOwner = new HashMap<>();
+
     /** 正在执行强秒杀的实体，用于放行其伤害事件（含 wang_pei 与 kill 兜底）。 */
     private final Set<UUID> forceKilling = new HashSet<>();
 
     /** 存档载入后是否需要为可解析的 Mob 重设 NoAi(true)。 */
     private boolean freezeRestorePending;
+
+    /**
+     * #23 合并结界组状态。
+     *
+     * <p>组内各成员仍保留各自的 {@link DomainState}（规则/捕获/血量检测互不干扰），
+     * 但结界外壳由组统一维护：{@link #cx}/{@link #cy}/{@link #cz} 为成员展开位置平均，
+     * {@link #radius} 覆盖全部成员球体。壳维持到所有成员领域溃败，
+     * 个别成员溃败只从 {@link #members} 移除，不拆除合并壳。
+     */
+    private static final class GroupState {
+        private final UUID id;
+        private final String dimension;
+        private final Set<UUID> members = new HashSet<>();
+        private double cx;
+        private double cy;
+        private double cz;
+        private int radius;
+        /** 合并壳开始渐建的 gameTime。 */
+        private long startTick;
+        /** 组内最晚结束成员的 endTick；组壳在其最后 5s 崩溃。 */
+        private long endTick;
+        /** 当前优势者（组内血量比例最高者），每 tick 刷新。 */
+        private UUID dominant;
+        /** 已放置的合并壳方块。 */
+        private List<BlockPos> barrier = new ArrayList<>();
+        /** 待渐建的合并壳方块。 */
+        private List<BlockPos> barrierPending = new ArrayList<>();
+        /** 合并壳初始总数，用于按完整度计算应保留数量。 */
+        private int barrierTotal;
+
+        private GroupState(UUID id, String dimension) {
+            this.id = id;
+            this.dimension = dimension;
+        }
+
+        private boolean isInside(double x, double y, double z) {
+            double dx = x - cx;
+            double dy = y - cy;
+            double dz = z - cz;
+            return dx * dx + dy * dy + dz * dz <= (double) radius * radius;
+        }
+    }
 
     public DomainManager() {
     }
@@ -205,16 +275,33 @@ public class DomainManager extends SavedData {
                 open);
 
         active.put(ownerId, state);
+        // 新领域开始：清除上一轮遗留的存活名单，并以当前血量作为检测基线
+        releasedByOwner.remove(ownerId);
+        lastHealthFrac.put(ownerId, healthFrac(owner));
+        lastHealthCheckTick.put(ownerId, now);
         setDirty();
 
         // 清理同 owner 的异常残留结界（正常流程因冷却不会存在）
         clearBarrier(level, ownerId);
         announceOpen(level, state);
-        // 封闭领域生成结界壳；开放领域无结界
+        // 封闭领域：若与现有封闭领域球体重叠则建立/加入合并组，否则生成独立壳体。
+        // 开放领域没有结界，保持原逻辑不参与合并。
         if (!open) {
-            generateBarrier(level, state);
+            List<DomainState> overlaps = findOverlappingClosedDomains(state);
+            if (overlaps.isEmpty()) {
+                generateBarrier(level, state);
+            } else {
+                formGroup(level, state, overlaps, now);
+            }
         }
-        controlEntities(level, state);
+        // #23：合并组内由优势者按整个合并壳立即捕获；独立领域仍按自身范围
+        GroupState group = groupForOwner(ownerId);
+        if (group != null) {
+            DomainState ruleState = active.get(group.dominant);
+            controlEntities(level, ruleState != null ? ruleState : state, group);
+        } else {
+            controlEntities(level, state);
+        }
         // 方案D：领域展开后向该维度玩家同步全量领域列表（含新领域）
         R67Network.syncDimension(level);
         return true;
@@ -236,6 +323,10 @@ public class DomainManager extends SavedData {
             if (!barrierByOwner.isEmpty()) {
                 clearAllBarriers(level);
             }
+            // #23：没有活跃领域时不应残留合并组与合并壳
+            if (!groups.isEmpty()) {
+                clearAllGroups(level);
+            }
             if (!eatStates.isEmpty()) {
                 eatStates.clear();
                 entityToTable.clear();
@@ -248,6 +339,8 @@ public class DomainManager extends SavedData {
         // 快照遍历，避免 collapse 修改 active 导致并发修改
         List<DomainState> snapshot = new ArrayList<>(active.values());
         long now = level.getGameTime();
+        // 每个组每 tick 只刷新一次优势者/截止时间/合并壳
+        Set<UUID> refreshedGroups = new HashSet<>();
 
         for (DomainState state : snapshot) {
             if (!active.containsKey(state.owner)) {
@@ -262,12 +355,97 @@ public class DomainManager extends SavedData {
                 collapse(level, state, CollapseReason.OWNER_GONE);
                 continue;
             }
-            // 完整度消散：剩余时间比例越低，结界被移除得越多
-            updateBarrier(level, state);
+            // #3：每 100t 检测老板血量，中等跌落缩短时长，残血立即溃散
+            DomainState checked = checkOwnerHealth(level, state, owner, now);
+            if (checked == null) {
+                continue;
+            }
+            state = checked;
+
+            GroupState group = groupForOwner(state.owner);
+            if (group != null) {
+                if (refreshedGroups.add(group.id)) {
+                    // 先刷新组元数据（优势者/截止时间/存活名单/餐桌归属），再维护合并壳
+                    refreshGroup(level, group);
+                    updateGroupBarrier(level, group);
+                }
+                // 个别成员溃散后组壳仍保留；该成员若已不在组内则本 tick 不再处理
+                if (!group.members.contains(state.owner) || !active.containsKey(state.owner)) {
+                    continue;
+                }
+            } else {
+                // 独立领域保持原逻辑：完整度消散
+                updateBarrier(level, state);
+            }
+
+            // 优势者必中：组内只有优势者的进食/秒杀规则生效；非优势者规则弱化
+            boolean dominantRule = group == null || state.owner.equals(group.dominant);
             // 半径扫描纳入新进入的实体，随后对全部已捕获实体持续压制
-            controlEntities(level, state);
-            enforceCaptured(level, state);
+            if (group == null) {
+                controlEntities(level, state);
+            } else if (dominantRule) {
+                // 优势者规则作用于整个合并壳，而不只是自己的原始球体
+                controlEntities(level, state, group);
+            }
+            enforceCaptured(level, state, dominantRule, group);
         }
+    }
+
+    /**
+     * #3 血量维持：每 100t 检测一次老板血量比例。
+     *
+     * <ul>
+     *   <li>中等跌落（drop &gt; 0.25 且未残血）→ 领域 endTick 减少 200t；</li>
+     *   <li>残血（healthFrac &lt;= 0.2）→ 无法维持，立即 collapse；</li>
+     *   <li>检测前已回复则 drop &lt;= 0，不惩罚。</li>
+     * </ul>
+     *
+     * @return 检测后的领域状态；null 表示已溃散
+     */
+    private DomainState checkOwnerHealth(ServerLevel level, DomainState state,
+                                         ServerPlayer owner, long now) {
+        Long lastCheck = lastHealthCheckTick.get(state.owner);
+        if (lastCheck != null && now - lastCheck < HEALTH_CHECK_INTERVAL) {
+            return state;
+        }
+        lastHealthCheckTick.put(state.owner, now);
+        float frac = healthFrac(owner);
+        Float previous = lastHealthFrac.put(state.owner, frac);
+        setDirty();
+
+        // 残血：无论此前比例如何，一旦检测到立即溃散
+        if (frac <= HEALTH_COLLAPSE_THRESHOLD) {
+            collapse(level, state, CollapseReason.OWNER_WEAK);
+            return null;
+        }
+        if (previous == null) {
+            return state;
+        }
+        float drop = previous - frac;
+        if (drop > HEALTH_DROP_THRESHOLD) {
+            // 领域稳定性受损：提前结束风险，至少保留 1 秒
+            long newEnd = Math.max(now + 20L, state.endTick - HEALTH_DROP_PENALTY_TICKS);
+            DomainState shortened = new DomainState(
+                    state.owner, state.dimension, state.cx, state.cy, state.cz,
+                    state.radius, state.startTick, newEnd, state.open);
+            active.put(state.owner, shortened);
+            setDirty();
+            // 客户端按 endTick 渲染结界，需立即同步新截止时间
+            R67Network.syncDimension(level);
+            owner.displayClientMessage(
+                    Component.translatable("message.restaurant67.health_unstable"), true);
+            return shortened;
+        }
+        return state;
+    }
+
+    /** 老板当前血量比例；上限非法时按 0 处理。 */
+    private static float healthFrac(ServerPlayer owner) {
+        float max = owner.getMaxHealth();
+        if (max <= 0.0F) {
+            return 0.0F;
+        }
+        return Math.min(1.0F, owner.getHealth() / max);
     }
 
     /** 领域溃散：还原捕获实体、清理餐桌/结界、移除数据、播放音效、写入持久化冷却并提示原因。 */
@@ -277,9 +455,15 @@ public class DomainManager extends SavedData {
         }
         setDirty();
 
+        // #23：先退出合并组。组内仍有其他成员时保留合并壳，仅移除本成员的规则贡献。
+        boolean mergedGroupRemains = removeFromGroup(level, state.owner);
+
         // 先清理该领域的结界与捕获生物（EXPIRED 与 OWNER_GONE 溃散同样处理）
         clearBarrier(level, state.owner);
         releaseCaptured(level, state.owner);
+        releasedByOwner.remove(state.owner);
+        lastHealthFrac.remove(state.owner);
+        lastHealthCheckTick.remove(state.owner);
 
         // Fix D：冷却写入 overworld 的 manager，跨维度与退出重连均有效
         MinecraftServer server = level.getServer();
@@ -289,15 +473,18 @@ public class DomainManager extends SavedData {
         overworldManager.cooldownUntil.put(state.owner, now + R67Config.COOLDOWN_TICKS.get());
         overworldManager.setDirty();
 
-        for (ServerPlayer player : level.players()) {
-            if (!state.isInside(player.getX(), player.getY(), player.getZ())) {
-                continue;
-            }
-            player.playNotifySound(R67Sounds.DOMAIN_CLOSE.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
-            // 老板使用具体原因提示，其余在场玩家使用通用打烊提示
-            if (!player.getUUID().equals(state.owner)) {
-                player.displayClientMessage(
-                        Component.translatable("message.restaurant67.domain_closed"), true);
+        // 合并组仍存续时领域没有关闭：跳过打烊音效与提示，避免误报
+        if (!mergedGroupRemains) {
+            for (ServerPlayer player : level.players()) {
+                if (!state.isInside(player.getX(), player.getY(), player.getZ())) {
+                    continue;
+                }
+                player.playNotifySound(R67Sounds.DOMAIN_CLOSE.get(), SoundSource.PLAYERS, 1.0F, 1.0F);
+                // 老板使用具体原因提示，其余在场玩家使用通用打烊提示
+                if (!player.getUUID().equals(state.owner)) {
+                    player.displayClientMessage(
+                            Component.translatable("message.restaurant67.domain_closed"), true);
+                }
             }
         }
 
@@ -352,14 +539,26 @@ public class DomainManager extends SavedData {
 
     /** 每 tick 扫描半径，把新进入的合格实体纳入捕获并施加控制。 */
     private void controlEntities(ServerLevel level, DomainState state) {
-        double r = state.radius;
-        AABB area = new AABB(state.cx - r, state.cy - r, state.cz - r,
-                state.cx + r, state.cy + r, state.cz + r);
+        controlEntities(level, state, null, state.cx, state.cy, state.cz, state.radius);
+    }
+
+    /** #23：优势者按整个合并壳的范围捕获实体，而不仅限于自己的原始球体。 */
+    private void controlEntities(ServerLevel level, DomainState state, GroupState group) {
+        controlEntities(level, state, group, group.cx, group.cy, group.cz, group.radius);
+    }
+
+    private void controlEntities(ServerLevel level, DomainState state, GroupState group,
+                                 double cx, double cy, double cz, double r) {
+        AABB area = new AABB(cx - r, cy - r, cz - r, cx + r, cy + r, cz + r);
         for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, area)) {
-            if (!state.isInside(entity.getX(), entity.getY(), entity.getZ())) {
+            if (!insideSphere(cx, cy, cz, r, entity.getX(), entity.getY(), entity.getZ())) {
                 continue;
             }
             if (isExempt(entity, state)) {
+                continue;
+            }
+            // 已完整吃完并免疫该领域（含合并组）的玩家不再被重新捕获
+            if (isReleasedFor(group, state.owner, entity.getUUID())) {
                 continue;
             }
             // 捕获新进入的实体并立即压制；已捕获实体稍后由 enforceCaptured 持续压制
@@ -367,6 +566,15 @@ public class DomainManager extends SavedData {
                 enforceControl(entity, state);
             }
         }
+    }
+
+    /** 单点是否位于指定球体内（合并壳与独立领域共用）。 */
+    private static boolean insideSphere(double cx, double cy, double cz, double r,
+                                        double x, double y, double z) {
+        double dx = x - cx;
+        double dy = y - cy;
+        double dz = z - cz;
+        return dx * dx + dy * dy + dz * dz <= r * r;
     }
 
     /**
@@ -386,7 +594,8 @@ public class DomainManager extends SavedData {
             mob.setNoAi(true);
         }
 
-        boolean canSit = entity instanceof Mob;
+        // 玩家（含老板）与 Mob 都坐上餐桌；玩家不 NoAi、可自行下椅
+        boolean canSit = entity instanceof Mob || entity instanceof Player;
         long now = level.getGameTime();
         // 重叠领域时不重置已有进食进度
         if (!eatStates.containsKey(id)) {
@@ -396,7 +605,7 @@ public class DomainManager extends SavedData {
             // 记录捕获瞬间的朝向，供坐姿面向锁定
             seatYaw.putIfAbsent(id, entity.getYRot());
             double scale = tableScaleFor(entity);
-            spawnTable(level, id, entity, scale, entity.getYRot());
+            spawnTable(level, id, entity, scale, entity.getYRot(), state.owner);
         }
         return true;
     }
@@ -416,7 +625,7 @@ public class DomainManager extends SavedData {
      * 骑乘后由 {@link Table67Entity#positionRider} 按缩放把生物同步到椅面。
      */
     private void spawnTable(ServerLevel level, UUID entityId, LivingEntity entity,
-                            double scale, float creatureYaw) {
+                            double scale, float creatureYaw, UUID domainOwner) {
         EntityType<Table67Entity> type = R67EntityTypes.TABLE_67.get();
         Table67Entity table = type.create(level);
         if (table == null) {
@@ -426,6 +635,8 @@ public class DomainManager extends SavedData {
         table.setPos(entity.getX(), entity.getY(), entity.getZ());
         table.setYRot(creatureYaw);
         table.setTableScale((float) scale);
+        // 记录领域主人，供玩家右键餐桌时确认归属
+        table.setDomainOwner(domainOwner);
         if (!level.addFreshEntity(table)) {
             return;
         }
@@ -452,13 +663,20 @@ public class DomainManager extends SavedData {
      * Fix B：对已捕获实体按 UUID 持续强制压制，不受领域半径限制。
      * 被击退/位移的实体仍保持冻结；死亡/移除则清理捕获记录、餐桌与进食状态。
      * 同时驱动进食判定与 15 秒死期强秒杀。
+     *
+     * @param sureHit #23：是否启用进食/秒杀规则（组内仅优势者为 true，非优势者弱化为仅压制）
+     * @param group   所属合并组；独立领域为 null
      */
-    private void enforceCaptured(ServerLevel level, DomainState state) {
+    private void enforceCaptured(ServerLevel level, DomainState state, boolean sureHit,
+                                 GroupState group) {
         Set<UUID> captured = capturedByOwner.get(state.owner);
         if (captured == null || captured.isEmpty()) {
             return;
         }
         long now = level.getGameTime();
+        // 合并组内餐桌统一归属当前优势者；独立领域仍归自己
+        UUID tableOwner = group != null && group.dominant != null
+                ? group.dominant : state.owner;
         Iterator<UUID> iterator = captured.iterator();
         while (iterator.hasNext()) {
             UUID id = iterator.next();
@@ -483,9 +701,18 @@ public class DomainManager extends SavedData {
                 setDirty();
                 continue;
             }
+            if (isReleasedFor(group, state.owner, id)) {
+                // 已完整吃完并免疫该领域：移出捕获集合并还原
+                iterator.remove();
+                releaseEntityIfUnreferenced(level, id);
+                releaseRuntimeState(level, id);
+                setDirty();
+                continue;
+            }
 
             EatState eatState = eatStates.computeIfAbsent(id, k -> new EatState(
-                    0, now, now + EAT_INTERVAL_TICKS, false, living instanceof Mob));
+                    0, now, now + EAT_INTERVAL_TICKS, false,
+                    living instanceof Mob || living instanceof Player));
             // 捕获时朝向；读档后首次处理时取实体自身朝向（实体旋转随存档保留）
             float seatYawAngle = seatYaw.computeIfAbsent(id, k -> living.getYRot());
             Table67Entity table = null;
@@ -496,7 +723,7 @@ public class DomainManager extends SavedData {
                 if (existing instanceof Table67Entity tableEntity && !tableEntity.isRemoved()) {
                     table = tableEntity;
                 } else {
-                    spawnTable(level, id, living, tableScaleFor(living), seatYawAngle);
+                    spawnTable(level, id, living, tableScaleFor(living), seatYawAngle, tableOwner);
                     UUID rebuiltId = entityToTable.get(id);
                     Entity rebuilt = rebuiltId == null ? null : level.getEntity(rebuiltId);
                     if (rebuilt instanceof Table67Entity rebuiltTable && !rebuiltTable.isRemoved()) {
@@ -505,8 +732,9 @@ public class DomainManager extends SavedData {
                 }
             }
 
-            // 进食判定；返回 true 表示已执行强秒杀，需要清理捕获记录
-            if (enforceEating(level, state, living, eatState, now)) {
+            // 进食判定；返回 true 表示已执行强秒杀，需要清理捕获记录。
+            // #23：非优势者的规则弱化，仅保留压制/落座，不推进进食与死期。
+            if (sureHit && enforceEating(level, state, living, eatState, now)) {
                 iterator.remove();
                 releaseEntityIfUnreferenced(level, id);
                 releaseRuntimeState(level, id);
@@ -514,20 +742,22 @@ public class DomainManager extends SavedData {
                 continue;
             }
 
-            // 效果层与直接强制层；NoAi 每 tick 保持
-            applyEffects(living);
-            holdStill(living);
-            // 兼容：泰坦Neo等 hurt() 读 getTarget() 无空判，保持目标非空（设为老板）避免 NPE
-            if (living instanceof Mob targetMob && targetMob.getTarget() == null) {
-                ServerPlayer owner = level.getServer().getPlayerList().getPlayer(state.owner);
-                targetMob.setTarget(owner != null ? owner : targetMob);
-            }
-            if (living instanceof Mob mob && !mob.isNoAi()) {
-                mob.setNoAi(true);
+            // 效果层与直接强制层；玩家不 NoAi、不冻结、可自由下椅与走动
+            if (!(living instanceof Player)) {
+                applyEffects(living);
+                holdStill(living);
+                // 兼容：泰坦Neo等 hurt() 读 getTarget() 无空判，保持目标非空（设为老板）避免 NPE
+                if (living instanceof Mob targetMob && targetMob.getTarget() == null) {
+                    ServerPlayer owner = level.getServer().getPlayerList().getPlayer(state.owner);
+                    targetMob.setTarget(owner != null ? owner : targetMob);
+                }
+                if (living instanceof Mob mob && !mob.isNoAi()) {
+                    mob.setNoAi(true);
+                }
             }
 
-            // 坐姿锚定：每 tick 固定到椅面中心并面向餐桌；骑乘关系丢失时补骑
-            if (table != null) {
+            // 坐姿锚定：仅对 Mob 固定到椅面中心并面向餐桌；玩家允许主动下椅
+            if (table != null && !(living instanceof Player)) {
                 if (living.getVehicle() != table) {
                     living.startRiding(table, true);
                 }
@@ -551,14 +781,28 @@ public class DomainManager extends SavedData {
     /**
      * 单实体进食判定。
      *
+     * <p>Mob 保持每 5 秒自动判定；玩家不自动进食，改由右键餐桌触发（见
+     * {@link #tryPlayerEat}）。15 秒死期与进食失败在必中被中和时跳过并重置死期。
+     *
      * @return true 表示已触发 15 秒死期强秒杀
      */
     private boolean enforceEating(ServerLevel level, DomainState state, LivingEntity entity,
                                   EatState eatState, long now) {
-        // 15 秒死期：以最近一次成功进食为准；不能进食者永不刷新
+        // 15 秒死期：以最近一次成功进食为准；被中和时不累计死期
         if (now - eatState.lastEatTick >= STARVE_TICKS) {
-            forceKill(level, entity);
-            return true;
+            if (SureHitNeutralizer.isNeutralized(level, entity)) {
+                // 必中被抵消：重置死期计时，等中和结束后重新计算
+                eatState.lastEatTick = now;
+                setDirty();
+            } else {
+                forceKill(level, entity);
+                return true;
+            }
+        }
+
+        // 玩家：不自动判定，等待主动右键餐桌
+        if (entity instanceof Player) {
+            return false;
         }
 
         // 每 5 秒判定一次；失败后停止进食，等待死期
@@ -566,8 +810,13 @@ public class DomainManager extends SavedData {
             eatState.nextEatTick = now + EAT_INTERVAL_TICKS;
             double probability = EAT_FAIL_BASE * (eatState.level + 1);
             if (level.random.nextDouble() < probability) {
-                eatState.failed = true;
-                notifyEatFailed(level, state, entity);
+                if (SureHitNeutralizer.isNeutralized(level, entity)) {
+                    // 必中被中和：跳过本次失败，不置 failed，也不累计死期
+                    eatState.lastEatTick = now;
+                } else {
+                    eatState.failed = true;
+                    notifyEatFailed(level, state, entity);
+                }
             } else {
                 eatState.level++;
                 eatState.lastEatTick = now;
@@ -587,6 +836,178 @@ public class DomainManager extends SavedData {
             owner.displayClientMessage(
                     Component.translatable("message.restaurant67.eat_failed_named", entity.getDisplayName()), false);
         }
+    }
+
+    /**
+     * 玩家主动右键餐桌进行一次进食判定（#other）。
+     *
+     * <p>成功累加，达到 {@link #PLAYER_MEAL_SUCCESSES} 次即完整吃完、存活并免疫该领域；
+     * 失败不锁死进食（玩家可继续点击），但 15 秒死期仍以上次成功时间为准。
+     * 玩家可随时下椅，再次右键餐桌会重新落座。
+     *
+     * @return true 表示本次交互已被餐桌消费
+     */
+    public boolean tryPlayerEat(ServerPlayer player, Table67Entity table) {
+        UUID ownerId = table.getDomainOwner();
+        if (ownerId == null || !(table.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        UUID playerId = player.getUUID();
+        DomainState state = active.get(ownerId);
+        GroupState group = groupForOwner(ownerId);
+        if (state == null) {
+            // 餐桌记录的主人可能已溃散/合并组换主：按“仍捕获该玩家的合并组”兜底
+            GroupState capturingGroup = findCapturingGroup(playerId);
+            if (capturingGroup != null) {
+                group = capturingGroup;
+                UUID groupOwner = preferredGroupOwner(capturingGroup);
+                DomainState groupState = groupOwner == null ? null : active.get(groupOwner);
+                if (groupState != null) {
+                    state = groupState;
+                    ownerId = groupOwner;
+                }
+            }
+        }
+        if (state == null) {
+            return false;
+        }
+        if (group == null) {
+            group = groupForOwner(state.owner);
+        }
+        // #23：合并组内进食规则按优势者领域生效
+        UUID ruleOwner = group != null && group.dominant != null ? group.dominant : state.owner;
+        DomainState ruleState = active.getOrDefault(ruleOwner, state);
+        if (!isCapturedFor(group, ruleOwner, playerId)
+                || isReleasedFor(group, ruleOwner, playerId)) {
+            return false;
+        }
+        EatState eatState = eatStates.get(playerId);
+        if (eatState == null || !eatState.canSit || eatState.failed) {
+            return false;
+        }
+
+        long now = level.getGameTime();
+        // 主动点击餐桌视为重新落座；之后仍可潜行下椅
+        if (player.getVehicle() != table) {
+            player.startRiding(table, true);
+        }
+        // 同步餐桌归属当前优势者，后续交互直接按组规则解析
+        table.setDomainOwner(ruleOwner);
+
+        double probability = EAT_FAIL_BASE * (eatState.level + 1);
+        if (level.random.nextDouble() < probability) {
+            // 玩家失败：只提示，不永久失败，留给下一次主动尝试
+            player.displayClientMessage(
+                    Component.translatable("message.restaurant67.player_bite_failed"), true);
+            notifyEatFailed(level, ruleState, player);
+        } else {
+            eatState.level++;
+            eatState.lastEatTick = now;
+            player.addEffect(new MobEffectInstance(R67Effects.JINSHI_67,
+                    JINSHI_DURATION, eatState.level - 1, false, true, true));
+            if (eatState.level >= PLAYER_MEAL_SUCCESSES) {
+                releasePlayer(level, ruleState, player);
+            } else {
+                player.displayClientMessage(Component.translatable(
+                        "message.restaurant67.player_bite_success",
+                        eatState.level, PLAYER_MEAL_SUCCESSES), true);
+            }
+        }
+        setDirty();
+        return true;
+    }
+
+    /** #23：查找仍捕获该实体的合并组（餐桌归属过期时兜底）。 */
+    private GroupState findCapturingGroup(UUID entityId) {
+        for (GroupState group : groups.values()) {
+            for (UUID member : group.members) {
+                Set<UUID> captured = capturedByOwner.get(member);
+                if (captured != null && captured.contains(entityId)) {
+                    return group;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 组内该实体是否被任一成员捕获。 */
+    private boolean isCapturedFor(GroupState group, UUID owner, UUID entityId) {
+        Set<UUID> direct = capturedByOwner.get(owner);
+        if (direct != null && direct.contains(entityId)) {
+            return true;
+        }
+        if (group == null) {
+            return false;
+        }
+        for (UUID member : group.members) {
+            Set<UUID> captured = capturedByOwner.get(member);
+            if (captured != null && captured.contains(entityId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 玩家完整吃完：移出捕获集合并记入该领域的存活名单，永久免疫该领域（含合并组）。 */
+    private void releasePlayer(ServerLevel level, DomainState state, ServerPlayer player) {
+        UUID playerId = player.getUUID();
+        GroupState group = groupForOwner(state.owner);
+        if (group != null) {
+            // 合并组：从所有成员的捕获集中移除，存活名单记在优势者名下（组内共享检查）
+            for (UUID member : new ArrayList<>(group.members)) {
+                Set<UUID> captured = capturedByOwner.get(member);
+                if (captured == null) {
+                    continue;
+                }
+                captured.remove(playerId);
+                if (captured.isEmpty()) {
+                    capturedByOwner.remove(member);
+                }
+            }
+        } else {
+            Set<UUID> captured = capturedByOwner.get(state.owner);
+            if (captured != null) {
+                captured.remove(playerId);
+                if (captured.isEmpty()) {
+                    capturedByOwner.remove(state.owner);
+                }
+            }
+        }
+        releasedByOwner.computeIfAbsent(state.owner, k -> new HashSet<>()).add(playerId);
+        releaseEntityIfUnreferenced(level, playerId);
+        releaseRuntimeState(level, playerId);
+        setDirty();
+
+        player.displayClientMessage(
+                Component.translatable("message.restaurant67.meal_complete"), true);
+        ServerPlayer owner = level.getServer().getPlayerList().getPlayer(state.owner);
+        if (owner != null && !owner.getUUID().equals(playerId)) {
+            owner.displayClientMessage(
+                    Component.translatable("message.restaurant67.customer_survived",
+                            player.getDisplayName()), false);
+        }
+    }
+
+    /** 该实体是否已完整吃完并免疫该 owner 的领域。 */
+    private boolean isReleased(UUID owner, UUID entityId) {
+        Set<UUID> released = releasedByOwner.get(owner);
+        return released != null && released.contains(entityId);
+    }
+
+    /** #23：合并组内任一成员的存活名单都视为该组免疫（优势者切换后仍有效）。 */
+    private boolean isReleasedFor(GroupState group, UUID owner, UUID entityId) {
+        if (isReleased(owner, entityId)) {
+            return true;
+        }
+        if (group == null) {
+            return false;
+        }
+        for (UUID member : group.members) {
+            if (isReleased(member, entityId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 强秒杀：wang_pei 已带 bypass 标签；若仍存活则 kill() 兜底。 */
@@ -633,6 +1054,10 @@ public class DomainManager extends SavedData {
      */
     public static void enforceControl(LivingEntity entity, DomainState state) {
         if (isExempt(entity, state)) {
+            return;
+        }
+        // 玩家（含老板）不施加定身/效果层，保留自由行动与下椅能力
+        if (entity instanceof Player) {
             return;
         }
         applyEffects(entity);
@@ -703,6 +1128,9 @@ public class DomainManager extends SavedData {
         entityToTable.clear();
         eatStates.clear();
         seatYaw.clear();
+        releasedByOwner.clear();
+        lastHealthFrac.clear();
+        lastHealthCheckTick.clear();
         setDirty();
     }
 
@@ -755,8 +1183,11 @@ public class DomainManager extends SavedData {
         }
         entity.removeEffect(R67Effects.DINER_67);
         entity.removeEffect(R67Effects.JINSHI_67);
-        entity.removeEffect(MobEffects.WEAKNESS);
-        entity.removeEffect(MobEffects.GLOWING);
+        // 玩家未被施加定身效果层，避免误删玩家原有的虚弱/发光
+        if (!(entity instanceof Player)) {
+            entity.removeEffect(MobEffects.WEAKNESS);
+            entity.removeEffect(MobEffects.GLOWING);
+        }
     }
 
     /** 存档载入后对可解析的已捕获 Mob 重新冻结。 */
@@ -823,11 +1254,13 @@ public class DomainManager extends SavedData {
         if (!server.isRunning()) {
             return;
         }
+        // 简易领域独立驱动，即使当前没有任何常规领域也要衰减/同步
+        SimpleDomainManager.tickAll(server);
         for (ServerLevel level : server.getAllLevels()) {
             DomainManager manager = get(level);
-            // Fix E：无领域、无捕获、无结界残留时跳过，降低空转开销
+            // Fix E：无领域、无捕获、无结界残留、无合并组时跳过，降低空转开销
             if (manager.active.isEmpty() && manager.capturedByOwner.isEmpty()
-                    && manager.barrierByOwner.isEmpty()) {
+                    && manager.barrierByOwner.isEmpty() && manager.groups.isEmpty()) {
                 continue;
             }
             manager.tick(server, level);
@@ -846,7 +1279,7 @@ public class DomainManager extends SavedData {
         }
         DomainManager manager = get(level);
         // Fix E：空领域短路，避免无谓遍历
-        if (manager.active.isEmpty()) {
+        if (manager.active.isEmpty() && manager.groups.isEmpty()) {
             return false;
         }
         return manager.containsInside(entity.getX(), entity.getY(), entity.getZ());
@@ -854,8 +1287,14 @@ public class DomainManager extends SavedData {
 
     private boolean containsInside(double x, double y, double z) {
         // Fix E：空领域短路
-        if (active.isEmpty()) {
+        if (active.isEmpty() && groups.isEmpty()) {
             return false;
+        }
+        // #23：合并壳覆盖范围通常大于任何单个成员球体，需优先按组判定
+        for (GroupState group : groups.values()) {
+            if (group.isInside(x, y, z)) {
+                return true;
+            }
         }
         for (DomainState state : active.values()) {
             if (state.isInside(x, y, z)) {
@@ -878,9 +1317,421 @@ public class DomainManager extends SavedData {
         return containsInside(x, y, z);
     }
 
+    /** 坐标是否位于 owner 之外的任一活跃领域内（简易领域快速衰减判定用）。 */
+    public boolean isInsideOtherDomain(UUID owner, double x, double y, double z) {
+        GroupState ownGroup = groupForOwner(owner);
+        // #23：合并组内其他成员的领域属于同一个领域，不算“他人领域”；其他组仍算
+        for (GroupState group : groups.values()) {
+            if (group != ownGroup && group.isInside(x, y, z)) {
+                return true;
+            }
+        }
+        for (DomainState state : active.values()) {
+            if (state.owner.equals(owner)) {
+                continue;
+            }
+            if (ownGroup != null && ownGroup.members.contains(state.owner)) {
+                continue;
+            }
+            if (state.isInside(x, y, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 返回包含该方块中心的领域主人 UUID；合并壳优先返回当前优势者。 */
+    public UUID findDomainOwnerAt(BlockPos pos) {
+        double x = pos.getX() + 0.5D;
+        double y = pos.getY() + 0.5D;
+        double z = pos.getZ() + 0.5D;
+        for (GroupState group : groups.values()) {
+            if (group.isInside(x, y, z)) {
+                return preferredGroupOwner(group);
+            }
+        }
+        for (DomainState state : active.values()) {
+            if (state.isInside(x, y, z)) {
+                return state.owner;
+            }
+        }
+        return null;
+    }
+
+    /** 返回管理列表中包含该结界方块坐标的领域主人 UUID；合并壳返回当前优势者。 */
+    public UUID findBarrierOwner(BlockPos pos) {
+        for (GroupState group : groups.values()) {
+            if (group.barrier.contains(pos) || group.barrierPending.contains(pos)) {
+                return preferredGroupOwner(group);
+            }
+        }
+        for (Map.Entry<UUID, List<BlockPos>> entry : barrierByOwner.entrySet()) {
+            if (entry.getValue().contains(pos)) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * #9：创造模式破坏结界方块后，从管理列表中移除该坐标并修正初始总数，
+     * 避免后续完整度消散重复清理或数量错乱。
+     */
+    public void onBarrierBroken(ServerLevel level, BlockPos pos) {
+        // #23：合并壳方块优先按组处理
+        for (GroupState group : groups.values()) {
+            if (!group.barrier.remove(pos) && !group.barrierPending.remove(pos)) {
+                continue;
+            }
+            group.barrierTotal = Math.max(0, group.barrierTotal - 1);
+            setDirty();
+            return;
+        }
+        for (Map.Entry<UUID, List<BlockPos>> entry : barrierByOwner.entrySet()) {
+            if (!entry.getValue().remove(pos)) {
+                continue;
+            }
+            List<BlockPos> pending = barrierPending.get(entry.getKey());
+            if (pending != null) {
+                pending.remove(pos);
+            }
+            int total = barrierTotals.getOrDefault(entry.getKey(), entry.getValue().size() + 1);
+            barrierTotals.put(entry.getKey(), Math.max(0, total - 1));
+            setDirty();
+            return;
+        }
+    }
+
+    /** 返回 owner 所属合并组；未合并返回 null。 */
+    private GroupState groupForOwner(UUID owner) {
+        UUID groupId = groupByOwner.get(owner);
+        return groupId == null ? null : groups.get(groupId);
+    }
+
+    /** #23：组内优先返回当前优势者；优势者离线/缺失时回退到任一活跃成员。 */
+    private UUID preferredGroupOwner(GroupState group) {
+        if (group.dominant != null && active.containsKey(group.dominant)) {
+            return group.dominant;
+        }
+        for (UUID member : group.members) {
+            if (active.containsKey(member)) {
+                return member;
+            }
+        }
+        if (group.dominant != null) {
+            return group.dominant;
+        }
+        return group.members.isEmpty() ? null : group.members.iterator().next();
+    }
+
     /** 当前活跃领域的只读快照，供网络同步汇总。 */
     public List<DomainState> activeDomains() {
         return new ArrayList<>(active.values());
+    }
+
+    // ===================== #23 合并结界 =====================
+
+    /** 找出与新封闭领域球体重叠的全部现有封闭领域（含按合并壳判定的组成员）。 */
+    private List<DomainState> findOverlappingClosedDomains(DomainState state) {
+        Set<UUID> overlapOwners = new HashSet<>();
+        for (DomainState other : active.values()) {
+            if (other.owner.equals(state.owner) || other.open) {
+                continue;
+            }
+            if (spheresOverlap(state.cx, state.cy, state.cz, state.radius,
+                    other.cx, other.cy, other.cz, other.radius)) {
+                overlapOwners.add(other.owner);
+            }
+        }
+        // 合并组的壳通常大于成员原始球体：新领域即使只与合并壳重叠也应并入该组
+        for (GroupState group : groups.values()) {
+            if (spheresOverlap(state.cx, state.cy, state.cz, state.radius,
+                    group.cx, group.cy, group.cz, group.radius)) {
+                overlapOwners.addAll(group.members);
+            }
+        }
+        List<DomainState> overlaps = new ArrayList<>();
+        for (UUID owner : overlapOwners) {
+            DomainState other = active.get(owner);
+            if (other != null && !other.open) {
+                overlaps.add(other);
+            }
+        }
+        return overlaps;
+    }
+
+    /** 两个球体是否相交（球心距离 <= 半径和）。 */
+    private static boolean spheresOverlap(double ax, double ay, double az, double ar,
+                                          double bx, double by, double bz, double br) {
+        double dx = ax - bx;
+        double dy = ay - by;
+        double dz = az - bz;
+        double sum = ar + br;
+        return dx * dx + dy * dy + dz * dz <= sum * sum;
+    }
+
+    /**
+     * 建立/扩展合并组：并入新领域及所有重叠领域所属的旧组，
+     * 取消各自的独立壳后重建一个覆盖全部成员球体的合并壳。
+     */
+    private void formGroup(ServerLevel level, DomainState state,
+                           List<DomainState> overlaps, long now) {
+        Set<UUID> memberIds = new HashSet<>();
+        memberIds.add(state.owner);
+        Set<UUID> involvedGroupIds = new HashSet<>();
+        for (DomainState other : overlaps) {
+            memberIds.add(other.owner);
+            UUID groupId = groupByOwner.get(other.owner);
+            if (groupId != null) {
+                involvedGroupIds.add(groupId);
+            }
+        }
+        // 与新领域重叠的可能是另一个组的成员：整组并入，避免组碎裂
+        for (UUID groupId : involvedGroupIds) {
+            GroupState old = groups.get(groupId);
+            if (old != null) {
+                memberIds.addAll(old.members);
+            }
+        }
+        // 先拆除涉及的旧组与旧合并壳，并取消所有成员的独立壳
+        for (UUID groupId : involvedGroupIds) {
+            GroupState old = groups.get(groupId);
+            if (old != null) {
+                detachGroup(level, old);
+            }
+        }
+        for (UUID member : memberIds) {
+            clearBarrier(level, member);
+        }
+
+        GroupState group = new GroupState(
+                UUID.randomUUID(), level.dimension().location().toString());
+        group.members.addAll(memberIds);
+        // 过滤已溃散/开放领域等脏数据
+        group.members.removeIf(member -> {
+            DomainState memberState = active.get(member);
+            return memberState == null || memberState.open;
+        });
+        if (group.members.size() < 2) {
+            // 理论不可达；若发生则回退为独立壳，保持可用性
+            if (active.containsKey(state.owner)) {
+                generateBarrier(level, state);
+            }
+            return;
+        }
+
+        recomputeGroupGeometry(group);
+        group.startTick = now;
+        group.endTick = maxMemberEndTick(group);
+        groups.put(group.id, group);
+        for (UUID member : group.members) {
+            groupByOwner.put(member, group.id);
+        }
+        refreshGroup(level, group);
+        generateGroupBarrier(level, group);
+        setDirty();
+    }
+
+    /** 从 groups/groupByOwner 移除组并清空其合并壳（不触碰成员领域与捕获）。 */
+    private void detachGroup(ServerLevel level, GroupState group) {
+        groups.remove(group.id);
+        for (UUID member : new ArrayList<>(group.members)) {
+            groupByOwner.remove(member, group.id);
+        }
+        clearGroupBarrier(level, group);
+    }
+
+    /** 移除组并持久化脏标记。 */
+    private void removeGroup(ServerLevel level, GroupState group) {
+        detachGroup(level, group);
+        setDirty();
+    }
+
+    /** 组成员溃败：移除成员；组空才拆壳，否则保留合并壳并维护优势者/存活名单。 */
+    private boolean removeFromGroup(ServerLevel level, UUID owner) {
+        UUID groupId = groupByOwner.remove(owner);
+        if (groupId == null) {
+            return false;
+        }
+        GroupState group = groups.get(groupId);
+        if (group == null) {
+            return false;
+        }
+        group.members.remove(owner);
+        if (group.members.isEmpty()) {
+            removeGroup(level, group);
+            return false;
+        }
+        // 个别成员溃败不拆壳：仅移除其规则贡献，并把其存活名单转移给新优势者
+        Set<UUID> released = releasedByOwner.remove(owner);
+        refreshGroup(level, group);
+        // 其余成员若都已失效，refreshGroup 已拆组；此时合并壳不再存续
+        if (!groups.containsKey(group.id)) {
+            return false;
+        }
+        if (released != null && !released.isEmpty() && group.dominant != null) {
+            releasedByOwner.computeIfAbsent(group.dominant, k -> new HashSet<>()).addAll(released);
+        }
+        setDirty();
+        return true;
+    }
+
+    /** 重算合并壳几何：center=成员展开位置平均，radius 覆盖全部成员球体。 */
+    private void recomputeGroupGeometry(GroupState group) {
+        double sx = 0.0D;
+        double sy = 0.0D;
+        double sz = 0.0D;
+        int count = 0;
+        for (UUID member : group.members) {
+            DomainState state = active.get(member);
+            if (state == null) {
+                continue;
+            }
+            sx += state.cx;
+            sy += state.cy;
+            sz += state.cz;
+            count++;
+        }
+        if (count == 0) {
+            return;
+        }
+        group.cx = sx / count;
+        group.cy = sy / count;
+        group.cz = sz / count;
+        double maxDist = 0.0D;
+        for (UUID member : group.members) {
+            DomainState state = active.get(member);
+            if (state == null) {
+                continue;
+            }
+            double dx = state.cx - group.cx;
+            double dy = state.cy - group.cy;
+            double dz = state.cz - group.cz;
+            double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            maxDist = Math.max(maxDist, distance + state.radius);
+        }
+        group.radius = Math.max(1, Mth.ceil(maxDist));
+    }
+
+    /** 组内最晚结束成员的 endTick；合并壳维持到最后一个成员结束。 */
+    private long maxMemberEndTick(GroupState group) {
+        long max = 0L;
+        for (UUID member : group.members) {
+            DomainState state = active.get(member);
+            if (state != null) {
+                max = Math.max(max, state.endTick);
+            }
+        }
+        return max;
+    }
+
+    /** 刷新组元数据：清理失效成员、更新截止时间、重选优势者并重定向餐桌归属。 */
+    private void refreshGroup(ServerLevel level, GroupState group) {
+        Iterator<UUID> iterator = group.members.iterator();
+        while (iterator.hasNext()) {
+            UUID member = iterator.next();
+            if (!active.containsKey(member)) {
+                groupByOwner.remove(member, group.id);
+                iterator.remove();
+            }
+        }
+        if (group.members.isEmpty()) {
+            removeGroup(level, group);
+            return;
+        }
+        long oldEnd = group.endTick;
+        group.endTick = maxMemberEndTick(group);
+        UUID oldDominant = group.dominant;
+        UUID dominant = resolveDominant(level, group);
+        if (!Objects.equals(oldDominant, dominant)) {
+            group.dominant = dominant;
+            retargetGroupTables(level, group);
+        }
+        if (oldEnd != group.endTick) {
+            setDirty();
+        }
+    }
+
+    /**
+     * 优势者判定：组内当前血量比例最高者。
+     * 血量比例相同按更早展开者优先，再按 UUID 保证确定性。
+     */
+    private UUID resolveDominant(ServerLevel level, GroupState group) {
+        MinecraftServer server = level.getServer();
+        UUID best = null;
+        float bestFrac = -1.0F;
+        long bestStart = Long.MAX_VALUE;
+        UUID fallback = null;
+        for (UUID member : group.members) {
+            DomainState state = active.get(member);
+            if (state == null) {
+                continue;
+            }
+            if (fallback == null) {
+                fallback = member;
+            }
+            ServerPlayer player = server.getPlayerList().getPlayer(member);
+            if (player == null || player.isDeadOrDying()) {
+                continue;
+            }
+            float frac = healthFrac(player);
+            boolean better = frac > bestFrac;
+            if (!better && frac == bestFrac) {
+                if (state.startTick < bestStart) {
+                    better = true;
+                } else if (state.startTick == bestStart
+                        && (best == null || member.compareTo(best) < 0)) {
+                    better = true;
+                }
+            }
+            if (better) {
+                best = member;
+                bestFrac = frac;
+                bestStart = state.startTick;
+            }
+        }
+        if (best != null) {
+            return best;
+        }
+        // 全部离线/死亡时保留原优势者或回退到任一成员（随后 tick 会按溃散处理）
+        if (group.dominant != null && group.members.contains(group.dominant)) {
+            return group.dominant;
+        }
+        return fallback;
+    }
+
+    /** 优势者切换后，把组内所有已捕获实体的餐桌归属重定向到新优势者。 */
+    private void retargetGroupTables(ServerLevel level, GroupState group) {
+        UUID owner = group.dominant;
+        if (owner == null) {
+            return;
+        }
+        for (UUID member : group.members) {
+            Set<UUID> captured = capturedByOwner.get(member);
+            if (captured == null || captured.isEmpty()) {
+                continue;
+            }
+            for (UUID entityId : captured) {
+                UUID tableId = entityToTable.get(entityId);
+                if (tableId == null) {
+                    continue;
+                }
+                Entity table = level.getEntity(tableId);
+                if (table instanceof Table67Entity tableEntity && !tableEntity.isRemoved()) {
+                    tableEntity.setDomainOwner(owner);
+                }
+            }
+        }
+    }
+
+    /** 无活跃领域时清理全部合并组与合并壳（异常兜底）。 */
+    private void clearAllGroups(ServerLevel level) {
+        for (GroupState group : new ArrayList<>(groups.values())) {
+            detachGroup(level, group);
+        }
+        groups.clear();
+        groupByOwner.clear();
+        setDirty();
     }
 
     /**
@@ -888,17 +1739,41 @@ public class DomainManager extends SavedData {
      * 放置结界，并记录到 barrierByOwner 以便随完整度消散、溃散时清除。
      */
     private void generateBarrier(ServerLevel level, DomainState state) {
+        List<BlockPos> positions = collectBarrierPositions(
+                level, state.cx, state.cy, state.cz, state.radius);
+        // 渐建：先存待建列表，由 buildBarrierStep 按窗口逐步放置
+        barrierPending.put(state.owner, positions);
+        barrierByOwner.put(state.owner, new ArrayList<>());
+        barrierTotals.put(state.owner, positions.size());
+        setDirty();
+    }
+
+    /** #23：生成合并壳；与独立领域同样走渐建 + 最后 5s 崩溃。 */
+    private void generateGroupBarrier(ServerLevel level, GroupState group) {
+        List<BlockPos> positions = collectBarrierPositions(
+                level, group.cx, group.cy, group.cz, group.radius);
+        group.barrier = new ArrayList<>();
+        group.barrierPending = positions;
+        group.barrierTotal = positions.size();
+        group.startTick = level.getGameTime();
+        setDirty();
+    }
+
+    /** 收集球壳上可替换方块坐标（独立领域与合并壳共用）。 */
+    private static List<BlockPos> collectBarrierPositions(ServerLevel level,
+                                                          double centerX, double centerY,
+                                                          double centerZ, int radius) {
         List<BlockPos> positions = new ArrayList<>();
-        int r = state.radius;
-        int cx = Mth.floor(state.cx);
-        int cy = Mth.floor(state.cy);
-        int cz = Mth.floor(state.cz);
+        int r = radius;
+        int cx = Mth.floor(centerX);
+        int cy = Mth.floor(centerY);
+        int cz = Mth.floor(centerZ);
         for (int x = cx - r; x <= cx + r; x++) {
             for (int y = cy - r; y <= cy + r; y++) {
                 for (int z = cz - r; z <= cz + r; z++) {
-                    double dx = x + 0.5D - state.cx;
-                    double dy = y + 0.5D - state.cy;
-                    double dz = z + 0.5D - state.cz;
+                    double dx = x + 0.5D - centerX;
+                    double dy = y + 0.5D - centerY;
+                    double dz = z + 0.5D - centerZ;
                     double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
                     if (distance < r - BARRIER_INNER_OFFSET || distance > r + BARRIER_OUTER_OFFSET) {
                         continue;
@@ -916,12 +1791,7 @@ public class DomainManager extends SavedData {
                 }
             }
         }
-
-        // 渐建：先存待建列表，由 buildBarrierStep 按窗口逐步放置
-        barrierPending.put(state.owner, positions);
-        barrierByOwner.put(state.owner, new ArrayList<>());
-        barrierTotals.put(state.owner, positions.size());
-        setDirty();
+        return positions;
     }
 
     /** 渐建一步：按已度过时间比例从待建列表放置结界（替换空气），溃散倒放效果。 */
@@ -936,6 +1806,18 @@ public class DomainManager extends SavedData {
                 ? total
                 : (int) (total * (elapsed / (double) BARRIER_BUILD_WINDOW));
         List<BlockPos> placed = barrierByOwner.computeIfAbsent(state.owner, k -> new ArrayList<>());
+        boolean changed = placeBarrierBatch(level, pending, placed, targetPlaced);
+        if (pending.isEmpty()) {
+            barrierPending.remove(state.owner);
+        }
+        if (changed) {
+            setDirty();
+        }
+    }
+
+    /** 从待建列表放置结界方块直到达到目标数量；返回是否有方块变化。 */
+    private boolean placeBarrierBatch(ServerLevel level, List<BlockPos> pending,
+                                      List<BlockPos> placed, int targetPlaced) {
         BlockState barrierState = R67Blocks.DOMAIN_BARRIER_67.get().defaultBlockState();
         boolean changed = false;
         while (placed.size() < targetPlaced && !pending.isEmpty()) {
@@ -946,8 +1828,42 @@ public class DomainManager extends SavedData {
                 changed = true;
             }
         }
-        if (pending.isEmpty()) {
-            barrierPending.remove(state.owner);
+        return changed;
+    }
+
+    /** #23：合并壳渐建一步。 */
+    private void buildGroupBarrierStep(ServerLevel level, GroupState group) {
+        if (group.barrierPending.isEmpty()) {
+            return;
+        }
+        long elapsed = level.getGameTime() - group.startTick;
+        int total = group.barrierTotal;
+        int targetPlaced = elapsed >= BARRIER_BUILD_WINDOW
+                ? total
+                : (int) (total * (elapsed / (double) BARRIER_BUILD_WINDOW));
+        if (placeBarrierBatch(level, group.barrierPending, group.barrier, targetPlaced)) {
+            setDirty();
+        }
+    }
+
+    /** #23：合并壳按组完整度消散，最后 5s 迅速崩溃（与独立领域一致）。 */
+    private void updateGroupBarrier(ServerLevel level, GroupState group) {
+        buildGroupBarrierStep(level, group);
+        if (group.barrier.isEmpty() && group.barrierTotal <= 0) {
+            return;
+        }
+        // 组壳维持到最后一个成员结束；仅在其最后 BARRIER_COLLAPSE_WINDOW tick 崩溃
+        long remaining = Math.max(0L, group.endTick - level.getGameTime());
+        int target = remaining > BARRIER_COLLAPSE_WINDOW
+                ? group.barrierTotal
+                : (int) (group.barrierTotal * (remaining / (double) BARRIER_COLLAPSE_WINDOW));
+        target = Math.max(0, Math.min(target, group.barrier.size()));
+        boolean changed = false;
+        while (group.barrier.size() > target) {
+            BlockPos pos = group.barrier.remove(group.barrier.size() - 1);
+            // 按规格无条件清空；setBlock 会加载对应区块，避免未加载区块残留结界
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            changed = true;
         }
         if (changed) {
             setDirty();
@@ -1004,6 +1920,22 @@ public class DomainManager extends SavedData {
         for (UUID owner : new ArrayList<>(barrierByOwner.keySet())) {
             clearBarrier(level, owner);
         }
+    }
+
+    /** #23：清除合并壳已放置的方块并重置组内结界数据。 */
+    private void clearGroupBarrier(ServerLevel level, GroupState group) {
+        List<BlockPos> placed = group.barrier;
+        group.barrier = new ArrayList<>();
+        group.barrierPending = new ArrayList<>();
+        group.barrierTotal = 0;
+        if (placed.isEmpty()) {
+            return;
+        }
+        for (BlockPos pos : placed) {
+            // 按规格无条件清空；setBlock 会加载对应区块，避免未加载区块残留结界
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+        setDirty();
     }
 
     @Override
@@ -1100,7 +2032,113 @@ public class DomainManager extends SavedData {
             eatList.add(eatTag);
         }
         tag.put(TAG_EAT_STATES, eatList);
+
+        // 玩家存活名单序列化（owner -> 已完整吃完的实体 UUID）
+        ListTag releasedList = new ListTag();
+        for (Map.Entry<UUID, Set<UUID>> released : releasedByOwner.entrySet()) {
+            if (released.getValue().isEmpty()) {
+                continue;
+            }
+            CompoundTag releasedTag = new CompoundTag();
+            releasedTag.putUUID("Owner", released.getKey());
+            ListTag ids = new ListTag();
+            for (UUID id : released.getValue()) {
+                CompoundTag idTag = new CompoundTag();
+                idTag.putUUID("Id", id);
+                ids.add(idTag);
+            }
+            releasedTag.put("Entities", ids);
+            releasedList.add(releasedTag);
+        }
+        tag.put(TAG_RELEASED, releasedList);
+
+        // #3：血量检测状态序列化（仅活跃领域）
+        ListTag healthList = new ListTag();
+        for (UUID owner : active.keySet()) {
+            Float frac = lastHealthFrac.get(owner);
+            if (frac == null) {
+                continue;
+            }
+            CompoundTag healthTag = new CompoundTag();
+            healthTag.putUUID("Owner", owner);
+            healthTag.putFloat("Frac", frac);
+            healthTag.putLong("LastCheck", lastHealthCheckTick.getOrDefault(owner, 0L));
+            healthList.add(healthTag);
+        }
+        tag.put(TAG_HEALTH_STATES, healthList);
+
+        // #23：合并组与合并壳序列化（组结构、中心/半径、已放置/待建方块）
+        ListTag groupList = new ListTag();
+        for (GroupState group : groups.values()) {
+            if (group.members.isEmpty()) {
+                continue;
+            }
+            CompoundTag groupTag = new CompoundTag();
+            groupTag.putUUID("Id", group.id);
+            groupTag.putString("Dimension", group.dimension);
+            groupTag.putDouble("CX", group.cx);
+            groupTag.putDouble("CY", group.cy);
+            groupTag.putDouble("CZ", group.cz);
+            groupTag.putInt("Radius", group.radius);
+            groupTag.putLong("StartTick", group.startTick);
+            groupTag.putLong("EndTick", group.endTick);
+            putUuidSet(groupTag, "Members", group.members);
+            if (group.dominant != null) {
+                groupTag.putUUID("Dominant", group.dominant);
+            }
+            groupTag.putInt("Total", group.barrierTotal);
+            putPositions(groupTag, "Barrier", group.barrier);
+            putPositions(groupTag, "Pending", group.barrierPending);
+            groupList.add(groupTag);
+        }
+        tag.put(TAG_GROUPS, groupList);
         return tag;
+    }
+
+    /** 写入 UUID 集合（用于合并组成员）。 */
+    private static void putUuidSet(CompoundTag tag, String key, Set<UUID> ids) {
+        ListTag list = new ListTag();
+        for (UUID id : ids) {
+            CompoundTag entry = new CompoundTag();
+            entry.putUUID("Id", id);
+            list.add(entry);
+        }
+        tag.put(key, list);
+    }
+
+    /** 读取 UUID 集合。 */
+    private static Set<UUID> getUuidSet(CompoundTag tag, String key) {
+        Set<UUID> ids = new HashSet<>();
+        ListTag list = tag.getList(key, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            ids.add(list.getCompound(i).getUUID("Id"));
+        }
+        return ids;
+    }
+
+    /** 写入方块坐标列表（用于合并壳）。 */
+    private static void putPositions(CompoundTag tag, String key, List<BlockPos> positions) {
+        ListTag list = new ListTag();
+        for (BlockPos pos : positions) {
+            CompoundTag entry = new CompoundTag();
+            entry.putInt("X", pos.getX());
+            entry.putInt("Y", pos.getY());
+            entry.putInt("Z", pos.getZ());
+            list.add(entry);
+        }
+        tag.put(key, list);
+    }
+
+    /** 读取方块坐标列表。 */
+    private static List<BlockPos> getPositions(CompoundTag tag, String key) {
+        List<BlockPos> positions = new ArrayList<>();
+        ListTag list = tag.getList(key, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) {
+            CompoundTag entry = list.getCompound(i);
+            positions.add(new BlockPos(
+                    entry.getInt("X"), entry.getInt("Y"), entry.getInt("Z")));
+        }
+        return positions;
     }
 
     public static DomainManager load(CompoundTag tag, HolderLookup.Provider registries) {
@@ -1185,6 +2223,82 @@ public class DomainManager extends SavedData {
         }
         manager.eatStates.keySet().retainAll(capturedIds);
 
+        // 玩家存活名单还原
+        ListTag releasedList = tag.getList(TAG_RELEASED, Tag.TAG_COMPOUND);
+        for (int i = 0; i < releasedList.size(); i++) {
+            CompoundTag releasedTag = releasedList.getCompound(i);
+            UUID owner = releasedTag.getUUID("Owner");
+            Set<UUID> ids = new HashSet<>();
+            ListTag entities = releasedTag.getList("Entities", Tag.TAG_COMPOUND);
+            for (int j = 0; j < entities.size(); j++) {
+                ids.add(entities.getCompound(j).getUUID("Id"));
+            }
+            if (!ids.isEmpty()) {
+                manager.releasedByOwner.put(owner, ids);
+            }
+        }
+
+        // #3：血量检测状态还原（仅保留仍有活跃领域的 owner）
+        ListTag healthList = tag.getList(TAG_HEALTH_STATES, Tag.TAG_COMPOUND);
+        for (int i = 0; i < healthList.size(); i++) {
+            CompoundTag healthTag = healthList.getCompound(i);
+            UUID owner = healthTag.getUUID("Owner");
+            if (!manager.active.containsKey(owner)) {
+                continue;
+            }
+            manager.lastHealthFrac.put(owner, healthTag.getFloat("Frac"));
+            manager.lastHealthCheckTick.put(owner, healthTag.getLong("LastCheck"));
+        }
+
+        // #23：合并组与合并壳还原。
+        // 世界中已放置的壳方块随区块存档保留，这里恢复组结构、中心/半径与方块管理列表。
+        ListTag groupList = tag.getList(TAG_GROUPS, Tag.TAG_COMPOUND);
+        Set<UUID> groupedOwners = new HashSet<>();
+        for (int i = 0; i < groupList.size(); i++) {
+            CompoundTag groupTag = groupList.getCompound(i);
+            UUID groupId = groupTag.getUUID("Id");
+            if (manager.groups.containsKey(groupId)) {
+                continue;
+            }
+            Set<UUID> members = getUuidSet(groupTag, "Members");
+            // 只保留仍有活跃封闭领域且未被其他组占用的成员；组内个别成员已溃散时合并壳仍需保留
+            members.removeIf(member -> {
+                DomainState memberState = manager.active.get(member);
+                return memberState == null || memberState.open
+                        || groupedOwners.contains(member);
+            });
+            if (members.isEmpty()) {
+                continue;
+            }
+            GroupState group = new GroupState(groupId, groupTag.getString("Dimension"));
+            group.members.addAll(members);
+            group.cx = groupTag.getDouble("CX");
+            group.cy = groupTag.getDouble("CY");
+            group.cz = groupTag.getDouble("CZ");
+            group.radius = groupTag.getInt("Radius");
+            group.startTick = groupTag.getLong("StartTick");
+            group.endTick = manager.maxMemberEndTick(group);
+            if (groupTag.contains("Dominant")) {
+                UUID dominant = groupTag.getUUID("Dominant");
+                if (group.members.contains(dominant)) {
+                    group.dominant = dominant;
+                }
+            }
+            group.barrier = getPositions(groupTag, "Barrier");
+            group.barrierPending = getPositions(groupTag, "Pending");
+            int total = groupTag.getInt("Total");
+            group.barrierTotal = total > 0
+                    ? total : group.barrier.size() + group.barrierPending.size();
+            if (group.radius <= 0) {
+                manager.recomputeGroupGeometry(group);
+            }
+            manager.groups.put(group.id, group);
+            for (UUID member : group.members) {
+                groupedOwners.add(member);
+                manager.groupByOwner.put(member, group.id);
+            }
+        }
+
         // 载入后由首个 tick 在各维度重新冻结可解析的捕获 Mob；餐桌按捕获实体惰性重建
         manager.freezeRestorePending = !manager.capturedByOwner.isEmpty();
         return manager;
@@ -1193,7 +2307,8 @@ public class DomainManager extends SavedData {
     /** 溃散原因对应 lang 键。 */
     private enum CollapseReason {
         EXPIRED("message.restaurant67.domain_expired"),
-        OWNER_GONE("message.restaurant67.owner_gone");
+        OWNER_GONE("message.restaurant67.owner_gone"),
+        OWNER_WEAK("message.restaurant67.owner_weak");
 
         private final String messageKey;
 

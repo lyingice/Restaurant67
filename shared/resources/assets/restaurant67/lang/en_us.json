@@ -21,6 +21,25 @@
   "message.restaurant67.open_domain": "Open domain: 67 Restaurant (2x range, no barrier)",
   "message.restaurant67.eat_failed": "Eating failed! Guard Wang is watching you",
   "message.restaurant67.eat_failed_named": "%1$s failed to eat, Guard Wang is watching it",
-  "message.restaurant67.cooldown_cleared": "[DEV] Cooldown cleared, can expand again"
+  "message.restaurant67.cooldown_cleared": "[DEV] Cooldown cleared, can expand again",
+  "item.restaurant67.simple_domain_talisman": "Simple Domain Talisman",
+  "item.restaurant67.falling_blossom_charm": "Falling Blossom Charm",
+  "effect.restaurant67.falling_blossom": "Falling Blossom",
+  "tooltip.restaurant67.simple_domain.line1": "Right-click to deploy a simple domain at your feet.",
+  "tooltip.restaurant67.simple_domain.line2": "Neutralizes sure-hit inside; integrity drains faster inside another domain.",
+  "tooltip.restaurant67.falling_blossom.line1": "Right-click to gain Falling Blossom for 60 seconds.",
+  "tooltip.restaurant67.falling_blossom.line2": "While active, sure-hit effects are automatically countered.",
+  "message.restaurant67.simple_domain_on": "Simple Domain activated",
+  "message.restaurant67.simple_domain_active": "Your simple domain is already active",
+  "message.restaurant67.simple_domain_end": "Your simple domain has collapsed",
+  "message.restaurant67.simple_domain_cooldown": "Simple Domain Talisman is on cooldown",
+  "message.restaurant67.meal_complete": "Meal complete! You survived and are immune to this domain",
+  "message.restaurant67.player_bite_success": "Bite accepted (%s/%s)",
+  "message.restaurant67.player_bite_failed": "The bite was rejected... try again!",
+  "message.restaurant67.customer_survived": "%1$s finished the meal and survived the domain",
+  "message.restaurant67.health_unstable": "The owner is weakening! The domain is destabilizing",
+  "message.restaurant67.owner_weak": "The owner is too weak to maintain the domain",
+  "message.restaurant67.falling_blossom_on": "Falling Blossom: sure-hit neutralized for 60 seconds",
+  "message.restaurant67.falling_blossom_cooldown": "Falling Blossom Charm is on cooldown"
 }
 

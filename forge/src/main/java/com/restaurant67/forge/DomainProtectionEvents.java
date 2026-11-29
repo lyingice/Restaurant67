@@ -5,6 +5,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -14,6 +16,7 @@ import net.minecraftforge.event.level.PistonEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 方案D：服务器侧“结界封闭”事件拦截与领域同步触发。
@@ -26,18 +29,50 @@ public final class DomainProtectionEvents {
     private DomainProtectionEvents() {
     }
 
-    /** 挖掘拦截：领域球形范围内的方块禁止破坏（含创造模式）。 */
+    /**
+     * #9 挖掘拦截：领域球形范围内的方块默认禁止破坏。
+     *
+     * <p>创造模式玩家且 {@code barrierBreakableCreative=true} 时放行；若破坏的是结界方块，
+     * 从管理列表移除并触发 {@link BarrierBreakEvent} 供后续机制使用。
+     * 生存模式始终不可破。
+     */
     @SubscribeEvent
     public static void onBlockBreak(BlockEvent.BreakEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) {
             return;
         }
-        if (DomainManager.get(level).isSealed(level, event.getPos())) {
+        DomainManager manager = DomainManager.get(level);
+        // 结界块可能略超出领域球（壳厚度），优先按管理列表识别归属
+        boolean barrierBlock = event.getState().is(R67Blocks.DOMAIN_BARRIER_67.get());
+        UUID barrierOwner = barrierBlock ? manager.findBarrierOwner(event.getPos()) : null;
+        if (barrierOwner == null && !manager.isSealed(level, event.getPos())) {
+            return;
+        }
+        Player player = event.getPlayer();
+        boolean creativeAllowed = player != null && player.isCreative()
+                && R67Config.BARRIER_BREAKABLE_CREATIVE.get();
+        if (!creativeAllowed) {
             event.setCanceled(true);
+            return;
+        }
+        // 创造模式放行；仅结界方块本身需要从领域管理中移除并广播事件
+        if (barrierOwner != null || barrierBlock) {
+            judgeBarrierBroken(level, event.getPos(), player, manager,
+                    barrierOwner != null ? barrierOwner : manager.findDomainOwnerAt(event.getPos()));
         }
     }
 
-    /** 挖掘速度归零：客户端/服务端都不会累积破坏进度。 */
+    /** 处理结界方块被创造模式玩家破坏：更新管理列表并发送自定义事件。 */
+    private static void judgeBarrierBroken(ServerLevel level, BlockPos pos, Player breaker,
+                                           DomainManager manager, UUID owner) {
+        manager.onBarrierBroken(level, pos);
+        if (owner != null) {
+            MinecraftForge.EVENT_BUS.post(new BarrierBreakEvent(
+                    level, pos, breaker.getUUID(), owner));
+        }
+    }
+
+    /** 挖掘速度归零：非创造放行情形下，客户端/服务端都不会累积破坏进度。 */
     @SubscribeEvent
     public static void onBreakSpeed(PlayerEvent.BreakSpeed event) {
         Optional<BlockPos> target = event.getPosition();
@@ -47,7 +82,17 @@ public final class DomainProtectionEvents {
         if (!(event.getEntity().level() instanceof ServerLevel level)) {
             return;
         }
-        if (DomainManager.get(level).isSealed(level, target.get())) {
+        DomainManager manager = DomainManager.get(level);
+        boolean barrierBlock = event.getState().is(R67Blocks.DOMAIN_BARRIER_67.get());
+        boolean sealed = manager.isSealed(level, target.get())
+                || (barrierBlock && manager.findBarrierOwner(target.get()) != null);
+        if (!sealed) {
+            return;
+        }
+        Player player = event.getEntity();
+        boolean creativeAllowed = player.isCreative()
+                && R67Config.BARRIER_BREAKABLE_CREATIVE.get();
+        if (!creativeAllowed) {
             event.setNewSpeed(0.0F);
         }
     }
