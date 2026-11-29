@@ -28,7 +28,7 @@ import java.util.List;
  * </ol>
  *
  * <p>必中作用于自身：速度提升（施加前查 SureHitNeutralizer）。
- * TODO(用户决策 2026-11-29)：缩小使用者体型暂不实现（不引入 Pehkui/Mixin），后续再补。
+ * 蚁人化：deploy 时自动选取宿主并送入其肠道（1.20.1 以肠道 4x 相对缩小表现代替 SCALE）。
  */
 public class TyrannyTalismanItem extends Item {
 
@@ -93,7 +93,7 @@ public class TyrannyTalismanItem extends Item {
                         "message.restaurant67.tyranny.collapsed");
                 return InteractionResultHolder.success(stack);
             }
-            // 因跳过缩小，所有非自身活体均可作目标（选取器已排除自己）
+            // 已有领域时按视野目标手动进入（deploy 已自动尝试过一次宿主进入）
             LivingEntity target = TyrannyTargeting.findTarget(serverPlayer, TARGET_RANGE);
             if (target == null) {
                 serverPlayer.displayClientMessage(

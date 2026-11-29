@@ -135,7 +135,8 @@ public final class ToiletDomainManager extends SavedData {
 
         // 封闭式结界球：交给 lead 的 DomainProtectionEvents 统一保护
         if (!open) {
-            SealedRegions.addSphere(level, ownerId, SEAL_TYPE, state.cx, state.cy, state.cz, radius);
+            SealedRegions.addSphere(level, ownerId, SEAL_TYPE, state.cx, state.cy, state.cz, radius,
+                    state.startTick, state.endTick);
         }
         R67Chat.sayAsPlayer(level, owner, "扎啤石螺母！领域展开——公厕降临！");
         owner.displayClientMessage(Component.translatable(

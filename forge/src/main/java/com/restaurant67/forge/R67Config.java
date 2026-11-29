@@ -38,8 +38,8 @@ public final class R67Config {
                 .comment("领域内玩家是否也会被捕获（坐上餐桌并被迫进食）。")
                 .define("affectPlayers", true);
         OWNER_IMMUNE = builder
-                .comment("领域主人是否免疫控制。")
-                .define("ownerImmune", false);
+                .comment("领域主人是否免疫控制（默认 true：使用者自己不上桌）。")
+                .define("ownerImmune", true);
         USE_TAG_WHITELIST = builder
                 .comment("If true, only entities in restaurant67:domain_controllable are controlled.")
                 .define("useTagWhitelist", false);

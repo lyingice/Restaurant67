@@ -2,6 +2,7 @@ package com.restaurant67.neoforge.network;
 
 import com.restaurant67.common.DomainState;
 import com.restaurant67.neoforge.DomainManager;
+import com.restaurant67.neoforge.SealedRegions;
 import com.restaurant67.neoforge.SimpleDomainManager;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -20,8 +21,8 @@ import java.util.List;
  */
 public final class R67Network {
 
-    /** 网络协议版本：v3 新增简易领域同步包（与 Forge 一致）；两端不一致时 NeoForge 会拒绝连接。 */
-    private static final String PROTOCOL_VERSION = "3";
+    /** 网络协议版本：v4 新增模块结界同步包（与 Forge 一致）；两端不一致时 NeoForge 会拒绝连接。 */
+    private static final String PROTOCOL_VERSION = "4";
 
     private R67Network() {
     }
@@ -33,6 +34,9 @@ public final class R67Network {
                 // 服务器 -> 客户端：简易领域圆心/半径同步（#4 粒子圆环）
                 .playToClient(SimpleDomainSyncPacket.TYPE, SimpleDomainSyncPacket.STREAM_CODEC,
                         SimpleDomainSyncPacket::handle)
+                // 服务器 -> 客户端：模块封闭球同步（tyrancy/sorcery/station/toilet 内部结界覆层）
+                .playToClient(ModuleBarrierSyncPacket.TYPE, ModuleBarrierSyncPacket.STREAM_CODEC,
+                        ModuleBarrierSyncPacket::handle)
                 // 客户端 -> 服务器：实体类型级坐姿学习
                 .playToServer(SitLearnPacket.TYPE, SitLearnPacket.STREAM_CODEC, SitLearnPacket::handle);
     }
@@ -51,6 +55,8 @@ public final class R67Network {
         PacketDistributor.sendToPlayer(player, collect(server));
         // 简易领域随登录/换维度/重生一并下发，客户端据此重建粒子圆环
         PacketDistributor.sendToPlayer(player, collectSimple(server));
+        // 模块球随登录/换维度/重生一并下发，客户端据此重建内部结界覆层
+        PacketDistributor.sendToPlayer(player, collectModuleBarriers(server));
     }
 
     /** 向该维度的所有玩家广播全量快照（deploy/collapse 后调用）。 */
@@ -61,6 +67,11 @@ public final class R67Network {
     /** 向该维度的所有玩家广播简易领域快照（激活/衰减/失效时调用）。 */
     public static void syncSimpleDimension(ServerLevel level) {
         PacketDistributor.sendToPlayersInDimension(level, collectSimple(level.getServer()));
+    }
+
+    /** 向该维度的所有玩家广播模块封闭球快照（每 20 tick 或球集合变化时调用）。 */
+    public static void syncModuleBarriersDimension(ServerLevel level) {
+        PacketDistributor.sendToPlayersInDimension(level, collectModuleBarriers(level.getServer()));
     }
 
     /** 汇总所有维度的活跃领域；领域数量很小，直接构造列表即可。 */
@@ -87,5 +98,18 @@ public final class R67Network {
             }
         }
         return new SimpleDomainSyncPacket(rings);
+    }
+
+    /** 汇总所有维度的活跃模块封闭球（SealedRegions 聚合的 tyrancy/sorcery/station/toilet）。 */
+    private static ModuleBarrierSyncPacket collectModuleBarriers(MinecraftServer server) {
+        List<ModuleBarrierSyncPacket.Entry> entries = new ArrayList<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            String dimension = level.dimension().location().toString();
+            for (SealedRegions.SphereView view : SealedRegions.snapshot(level)) {
+                entries.add(new ModuleBarrierSyncPacket.Entry(
+                        dimension, view.cx(), view.cy(), view.cz(), view.radius(), view.endTick()));
+            }
+        }
+        return new ModuleBarrierSyncPacket(entries);
     }
 }

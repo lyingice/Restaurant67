@@ -90,7 +90,8 @@ public final class SorceryDomainManager extends SavedData {
         active.put(state.owner, state);
         if (!open) {
             SealedRegions.addSphere(level, state.owner, REGION_TYPE,
-                    state.cx, state.cy, state.cz, state.radius);
+                    state.cx, state.cy, state.cz, state.radius,
+                    state.startTick, state.endTick);
         }
         // 展开瞬间的必中脉冲
         pulse(level, state, SorceryCaster.DIGEST_DURATION_TICKS, SorceryCaster.DIGEST_AMPLIFIER);

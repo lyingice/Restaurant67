@@ -19,6 +19,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
@@ -34,8 +37,10 @@ import java.util.UUID;
  * 存续 60 秒；老板死亡/离线/换维度即溃散（肠道与附身期间的合法维度转移除外）。
  * 溃散还原速度效果，若该 owner 在肠道则强制 exitBody + 还原视角。
  *
- * <p>TODO(用户决策 2026-11-29)：缩小使用者体型暂不实现（不引入 Pehkui/Mixin）；
- * deploy 预留缩小、collapse 预留还原，后续再补。
+ * <p>蚁人化：deploy 时选取宿主（视线拾取或 8 格内最近非玩家生物），
+ * 有宿主则 enterBody + 进入肠道视角，无宿主仅保留加速不进入。
+ * 1.21.1 使用 {@link Attributes#SCALE} 把使用者缩小到 0.25 并记录原值；
+ * collapse 时还原原值、清除 antMan/hostId 并 exitBody。
  */
 public final class TyrannyDomainManager extends SavedData {
 
@@ -49,6 +54,10 @@ public final class TyrannyDomainManager extends SavedData {
     public static final int COOLDOWN_TICKS = 1200;
     /** 速度提升等级（amplifier 1 = 速度 II）。 */
     public static final int SPEED_AMPLIFIER = 1;
+    /** 蚁人化宿主搜索半径（格）。 */
+    public static final double HOST_RANGE = 8.0D;
+    /** 蚁人化缩小比例（1.21.1 Attributes.SCALE）。 */
+    private static final double ANT_MAN_SCALE = 0.25D;
 
     /** owner UUID -> 领域。每个玩家同一时间至多一个。 */
     private final Map<UUID, DomainState> active = new HashMap<>();
@@ -85,6 +94,8 @@ public final class TyrannyDomainManager extends SavedData {
         ServerLevel origin = owner.serverLevel();
         long now = server.overworld().getGameTime();
         int radius = open ? CLOSED_RADIUS * 2 : CLOSED_RADIUS;
+        // 蚁人化：展开时先锁定宿主（视线拾取优先，否则 8 格内最近非玩家生物）
+        LivingEntity host = TyrannyTargeting.findHost(owner, HOST_RANGE);
         DomainState state = new DomainState(owner.getUUID(),
                 origin.dimension().location().toString(),
                 owner.getX(), owner.getY(), owner.getZ(),
@@ -99,12 +110,10 @@ public final class TyrannyDomainManager extends SavedData {
             owner.displayClientMessage(
                     Component.translatable("message.restaurant67.tyranny.neutralized"), true);
         }
-        // TODO(缩小体型)：在此把使用者体型缩小（待引入缩放方案后实现），collapse 时还原。
-
         // 封闭式注册结界球（lead 的 DomainProtectionEvents 已接线保护）
         if (!open) {
             SealedRegions.addSphere(origin, state.owner, "tyranny",
-                    state.ox, state.oy, state.oz, radius);
+                    state.ox, state.oy, state.oz, radius, now, state.endTick);
         }
         active.put(state.owner, state);
         setDirty();
@@ -114,7 +123,56 @@ public final class TyrannyDomainManager extends SavedData {
         owner.displayClientMessage(Component.translatable(open
                 ? "message.restaurant67.tyranny.domain_open"
                 : "message.restaurant67.tyranny.domain_closed"), true);
+
+        // 蚁人化：有宿主则缩小（1.21.1 SCALE）并送入其肠道；无宿主仅保留加速不进入。
+        if (host != null) {
+            IntestineManager intestine = IntestineManager.get(origin);
+            if (intestine.enterBody(owner, host)) {
+                applyAntManScale(owner, state);
+                TyrannyViewManager.enterIntestine(owner);
+                state.hostId = host.getUUID();
+                state.antMan = true;
+                setDirty();
+            } else {
+                owner.displayClientMessage(
+                        Component.translatable("message.restaurant67.tyranny.enter_failed"), true);
+            }
+        }
         return true;
+    }
+
+    /**
+     * 蚁人化缩小：记录 SCALE 原值后设为 0.25。
+     * 属性缺失时仅记录 antMan 标记（不会阻止 enterBody）。
+     */
+    private static void applyAntManScale(ServerPlayer owner, DomainState state) {
+        AttributeInstance scale = owner.getAttribute(Attributes.SCALE);
+        if (scale == null) {
+            return;
+        }
+        state.originalScale = scale.getBaseValue();
+        state.scaleApplied = true;
+        scale.setBaseValue(ANT_MAN_SCALE);
+    }
+
+    /** 还原蚁人化体型：把 SCALE 基础值恢复到 deploy 时记录的原值。 */
+    private static void restoreAntManScale(ServerPlayer owner, DomainState state) {
+        if (!state.scaleApplied) {
+            return;
+        }
+        AttributeInstance scale = owner.getAttribute(Attributes.SCALE);
+        if (scale != null) {
+            scale.setBaseValue(state.originalScale);
+        }
+        state.scaleApplied = false;
+    }
+
+    /** 登出时立即还原体型，避免离线期间领域溃散后玩家以缩小状态重登。 */
+    public void restoreScaleOnLogout(ServerPlayer player) {
+        DomainState state = active.get(player.getUUID());
+        if (state != null) {
+            restoreAntManScale(player, state);
+        }
     }
 
     /** 服务端每 tick 驱动：到期/老板死亡/离线/换维度即溃散。 */
@@ -176,8 +234,10 @@ public final class TyrannyDomainManager extends SavedData {
             if (state.speedApplied) {
                 owner.removeEffect(MobEffects.MOVEMENT_SPEED);
             }
-            // TODO(缩小体型)：在此还原使用者体型（与 deploy 的缩小配对）。
-            // 还原视角/GameType，若在肠道则强制 exitBody
+            // 还原蚁人化体型与标记（1.21.1 SCALE），再还原视角/GameType；若在肠道则 exitBody
+            restoreAntManScale(owner, state);
+            state.antMan = false;
+            state.hostId = null;
             TyrannyViewManager.onCollapse(server, owner);
             owner.displayClientMessage(Component.translatable(reasonKey), true);
             owner.getCooldowns().addCooldown(TyrannyRegistry.TYRANNY_TALISMAN.get(), COOLDOWN_TICKS);
@@ -211,6 +271,12 @@ public final class TyrannyDomainManager extends SavedData {
             nbt.putInt("Radius", state.radius);
             nbt.putLong("End", state.endTick);
             nbt.putBoolean("Speed", state.speedApplied);
+            nbt.putBoolean("AntMan", state.antMan);
+            nbt.putBoolean("ScaleApplied", state.scaleApplied);
+            nbt.putDouble("OriginalScale", state.originalScale);
+            if (state.hostId != null) {
+                nbt.putUUID("Host", state.hostId);
+            }
             list.add(nbt);
         }
         tag.put("Domains", list);
@@ -226,6 +292,14 @@ public final class TyrannyDomainManager extends SavedData {
                     nbt.getDouble("X"), nbt.getDouble("Y"), nbt.getDouble("Z"),
                     nbt.getBoolean("Open"), nbt.getInt("Radius"), nbt.getLong("End"));
             state.speedApplied = nbt.getBoolean("Speed");
+            state.antMan = nbt.getBoolean("AntMan");
+            state.scaleApplied = nbt.getBoolean("ScaleApplied");
+            if (nbt.contains("OriginalScale")) {
+                state.originalScale = nbt.getDouble("OriginalScale");
+            }
+            if (nbt.hasUUID("Host")) {
+                state.hostId = nbt.getUUID("Host");
+            }
             manager.active.put(state.owner, state);
         }
         return manager;
@@ -242,6 +316,14 @@ public final class TyrannyDomainManager extends SavedData {
         final int radius;
         final long endTick;
         boolean speedApplied;
+        /** 蚁人化标记：已缩小并进入宿主体内。 */
+        boolean antMan;
+        /** 蚁人化宿主 UUID；无宿主为 null。 */
+        UUID hostId;
+        /** 是否已应用 SCALE 缩小；用于 collapse/登出精确还原。 */
+        boolean scaleApplied;
+        /** deploy 时记录的 SCALE 原值。 */
+        double originalScale = 1.0D;
 
         DomainState(UUID owner, String originDimension, double ox, double oy, double oz,
                     boolean open, int radius, long endTick) {

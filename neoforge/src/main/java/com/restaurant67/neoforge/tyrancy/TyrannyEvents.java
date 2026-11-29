@@ -24,6 +24,10 @@ public final class TyrannyEvents {
     @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
+            // 先还原蚁人化体型，避免领域在离线期间溃散后玩家以缩小状态重登
+            if (player.getServer() != null) {
+                TyrannyDomainManager.get(player.getServer()).restoreScaleOnLogout(player);
+            }
             TyrannyViewManager.onLogout(player);
         }
     }

@@ -174,7 +174,8 @@ public final class StationManager extends SavedData {
         // 捕获传送完成后再建立标记结界与封闭球，避免拦截自身传送
         StationTower.buildMarker(origin, state.ox, state.oy, state.oz);
         SealedRegions.addSphere(origin, state.owner, "station",
-                state.ox, state.oy + StationTower.MARKER_HEIGHT / 2.0D, state.oz, CAPTURE_RADIUS);
+                state.ox, state.oy + StationTower.MARKER_HEIGHT / 2.0D, state.oz, CAPTURE_RADIUS,
+                state.startTick, state.endTick);
 
         active.put(state.owner, state);
         setDirty();

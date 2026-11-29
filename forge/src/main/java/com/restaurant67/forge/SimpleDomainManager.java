@@ -20,12 +20,12 @@ import java.util.UUID;
 /**
  * 简易领域数据与运行期控制（#4）。
  *
- * <p>玩家使用「简易领域符」后，以激活瞬间脚底为圆心记录一个简易领域：
+ * <p>玩家使用「简易领域符」后记录一个简易领域，圆心<b>每 tick 跟随持有者实时脚底位置</b>：
  * integrity 从 1.0 开始随时间衰减，有效半径 = baseRadius * integrity，降到 0 即失效。
  * 默认缓慢衰减；若持有者正处在他人领域内并因此中和必中，则快速衰减。
  *
  * <p>数据按维度各自保存，随存档持久化；客户端通过 {@code SimpleDomainSyncPacket}
- * 获得圆心与半径，用于绘制脚底白色粒子圆环。
+ * 获得实时圆心与半径，用于绘制脚底白色粒子圆环。
  */
 public final class SimpleDomainManager extends SavedData {
 
@@ -38,8 +38,10 @@ public final class SimpleDomainManager extends SavedData {
     private static final double FAST_DECAY = 0.02D;
     /** 常规缓慢衰减（每 tick）。 */
     private static final double SLOW_DECAY = 0.002D;
-    /** 客户端半径同步间隔（tick）。 */
+    /** 圆心静止时的客户端同步间隔（tick）；圆心移动时每 tick 立即同步。 */
     private static final long SYNC_INTERVAL = 5L;
+    /** 判定圆心移动的最小距离，避免浮点噪声引发无谓同步。 */
+    private static final double MOVE_EPSILON = 1.0E-4D;
 
     /** owner UUID -> 简易领域。每个玩家同一时间至多一个。 */
     private final Map<UUID, SimpleDomainState> active = new HashMap<>();
@@ -104,6 +106,7 @@ public final class SimpleDomainManager extends SavedData {
         }
         long now = level.getGameTime();
         boolean removed = false;
+        boolean centerMoved = false;
         for (SimpleDomainState state : new ArrayList<>(active.values())) {
             ServerPlayer owner = server.getPlayerList().getPlayer(state.owner);
             // 持有者离线/死亡/换维度：简易领域立即失效
@@ -112,7 +115,19 @@ public final class SimpleDomainManager extends SavedData {
                 removed = true;
                 continue;
             }
-            // 处在他人领域内时正在中和必中，完整度快速下降
+            // 圆心每 tick = 使用者实时脚底；中和判定与客户端粒子圈都读取该实时中心
+            double feetX = owner.getX();
+            double feetY = owner.getY();
+            double feetZ = owner.getZ();
+            if (Math.abs(feetX - state.cx) > MOVE_EPSILON
+                    || Math.abs(feetY - state.cy) > MOVE_EPSILON
+                    || Math.abs(feetZ - state.cz) > MOVE_EPSILON) {
+                centerMoved = true;
+            }
+            state.cx = feetX;
+            state.cy = feetY;
+            state.cz = feetZ;
+            // 处在他人领域内时正在中和必中，完整度快速下降（使用实时坐标）
             boolean neutralizing = DomainManager.get(level).isInsideOtherDomain(
                     state.owner, owner.getX(), owner.getY(), owner.getZ());
             state.integrity -= neutralizing ? FAST_DECAY : SLOW_DECAY;
@@ -129,8 +144,8 @@ public final class SimpleDomainManager extends SavedData {
             setDirty();
             R67Network.syncSimpleDimension(level);
             lastSyncTick = now;
-        } else if (now - lastSyncTick >= SYNC_INTERVAL) {
-            // 完整度持续变化：按同步间隔落盘并广播最新半径
+        } else if (centerMoved || now - lastSyncTick >= SYNC_INTERVAL) {
+            // 圆心移动时每 tick 下发实时中心；静止时按间隔同步半径（完整度持续变化）
             setDirty();
             R67Network.syncSimpleDimension(level);
             lastSyncTick = now;
@@ -193,9 +208,10 @@ public final class SimpleDomainManager extends SavedData {
     public static final class SimpleDomainState {
         public final UUID owner;
         public final String dimension;
-        public final double cx;
-        public final double cy;
-        public final double cz;
+        /** 实时圆心（每 tick 跟随持有者脚底，非激活点）。 */
+        public double cx;
+        public double cy;
+        public double cz;
         public final int baseRadius;
         public final long startTick;
         /** 完整度：1.0 = 满，<=0 失效。 */

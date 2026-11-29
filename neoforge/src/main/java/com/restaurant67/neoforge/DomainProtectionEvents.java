@@ -1,5 +1,7 @@
 package com.restaurant67.neoforge;
 
+import com.restaurant67.neoforge.intestine.IntestineDimension;
+import com.restaurant67.neoforge.intestine.IntestineManager;
 import com.restaurant67.neoforge.network.R67Network;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -44,9 +46,13 @@ public final class DomainProtectionEvents {
             return;
         }
         DomainManager manager = DomainManager.get(level);
-        // 结界块可能略超出领域球（壳厚度），优先按管理列表识别归属
+        // 结界块可能略超出领域球（壳厚度），优先按管理列表识别归属；
+        // 主模块壳查 DomainManager，模块壳查 ModuleBarrierShells
         boolean barrierBlock = event.getState().is(R67Blocks.DOMAIN_BARRIER_67.get());
         UUID barrierOwner = barrierBlock ? manager.findBarrierOwner(event.getPos()) : null;
+        if (barrierBlock && barrierOwner == null) {
+            barrierOwner = ModuleBarrierShells.findBarrierOwner(level, event.getPos());
+        }
         if (barrierOwner == null && !manager.isSealed(level, event.getPos())
                 && !SealedRegions.isSealed(level, event.getPos())) {
             return;
@@ -88,8 +94,10 @@ public final class DomainProtectionEvents {
         }
         DomainManager manager = DomainManager.get(level);
         boolean barrierBlock = event.getState().is(R67Blocks.DOMAIN_BARRIER_67.get());
+        boolean barrierOwned = barrierBlock && (manager.findBarrierOwner(target.get()) != null
+                || ModuleBarrierShells.findBarrierOwner(level, target.get()) != null);
         boolean sealed = manager.isSealed(level, target.get())
-                || (barrierBlock && manager.findBarrierOwner(target.get()) != null)
+                || barrierOwned
                 || SealedRegions.isSealed(level, target.get());
         if (!sealed) {
             return;
@@ -137,6 +145,12 @@ public final class DomainProtectionEvents {
     public static void onTravelToDimension(EntityTravelToDimensionEvent event) {
         Entity entity = event.getEntity();
         if (!(entity.level() instanceof ServerLevel level)) {
+            return;
+        }
+        // 横行霸道蚁人化：领域内被吞入宿主肠道属于机制传送，放行；其余跨维度仍拦截
+        if (entity instanceof ServerPlayer player
+                && event.getDimension().equals(IntestineDimension.INTESTINE)
+                && IntestineManager.get(level).getHostUuid(player) != null) {
             return;
         }
         if (DomainManager.get(level).isInsideAnyDomain(entity.getX(), entity.getY(), entity.getZ())
