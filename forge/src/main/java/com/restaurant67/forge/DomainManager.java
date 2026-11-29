@@ -86,6 +86,11 @@ public class DomainManager extends SavedData {
     private static final int EAT_INTERVAL_TICKS = 100;
     /** 基础失败概率，实际为 0.025 * (level + 1)。 */
     private static final double EAT_FAIL_BASE = 0.025D;
+    /**
+     * 玩家专用进食失败基础概率：远高于其他实体（0.12 vs 0.025），
+     * 实际为 {@code PLAYER_EAT_FAIL_BASE * (已吃口数 + 1)}，玩家越吃越难以下咽。
+     */
+    private static final double PLAYER_EAT_FAIL_BASE = 0.12D;
     /** 进石效果持续时间（刷新）。 */
     private static final int JINSHI_DURATION = 400;
 
@@ -803,6 +808,10 @@ public class DomainManager extends SavedData {
         }
 
         // 每 5 秒判定一次；失败后停止进食，等待死期
+        // 玩家只在主动右键餐桌时判定（见 tryPlayerEat），不参与自动进食轮询
+        if (entity instanceof Player) {
+            return false;
+        }
         if (eatState.canSit && !eatState.failed && now >= eatState.nextEatTick) {
             eatState.nextEatTick = now + EAT_INTERVAL_TICKS;
             double probability = EAT_FAIL_BASE * (eatState.level + 1);
@@ -891,9 +900,10 @@ public class DomainManager extends SavedData {
         // 同步餐桌归属当前优势者，后续交互直接按组规则解析
         table.setDomainOwner(ruleOwner);
 
-        double probability = EAT_FAIL_BASE * (eatState.level + 1);
+        // 玩家失败概率显著高于其他实体，且随已吃口数递增（越吃越吃不下）
+        double probability = PLAYER_EAT_FAIL_BASE * (eatState.level + 1);
         if (level.random.nextDouble() < probability) {
-            // 玩家失败：只提示，不永久失败，留给下一次主动尝试
+            // 失败不锁死：玩家可以继续吃，但失败概率照常累积；死期只认上次成功
             player.displayClientMessage(
                     Component.translatable("message.restaurant67.player_bite_failed"), true);
             notifyEatFailed(level, ruleState, player);
@@ -902,13 +912,9 @@ public class DomainManager extends SavedData {
             eatState.lastEatTick = now;
             player.addEffect(new MobEffectInstance(R67Effects.JINSHI_67.get(),
                     JINSHI_DURATION, eatState.level - 1, false, true, true));
-            if (eatState.level >= PLAYER_MEAL_SUCCESSES) {
-                releasePlayer(level, ruleState, player);
-            } else {
-                player.displayClientMessage(Component.translatable(
-                        "message.restaurant67.player_bite_success",
-                        eatState.level, PLAYER_MEAL_SUCCESSES), true);
-            }
+            // 不再有「吃够次数即免疫」：必须持续进食直到领域结束，否则 15 秒死期照杀
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.player_bite_success", eatState.level), true);
         }
         setDirty();
         return true;
@@ -993,6 +999,11 @@ public class DomainManager extends SavedData {
 
     /** #23：合并组内任一成员的存活名单都视为该组免疫（优势者切换后仍有效）。 */
     private boolean isReleasedFor(GroupState group, UUID owner, UUID entityId) {
+        // 需求变更（2026-11-29）：取消「吃够次数即免疫领域」，
+        // 玩家必须持续进食；旧存档的存活名单一律不再生效。
+        if (true) {
+            return false;
+        }
         if (isReleased(owner, entityId)) {
             return true;
         }
