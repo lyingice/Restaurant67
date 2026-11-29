@@ -39,6 +39,29 @@
 - 玩家吃完=固定3次成功(常量)。
 - Sodium下内部覆层已改相机自建矩阵;若仍异常优先查该4个OverlayRenderer。
 
+## 6. 变更记录（2026-11-29 晚，本轮）
+
+### 已修复
+- **创造页签漏物品**：`R67Tabs` 改为集中列出全部 8 个物品（营业执照/简易领域/落花之情/饥饿站台/扎啤石螺母/奇异法术/横行霸道/肠道方块），作为创造栏单一真源；删除各模块重复注入类（SorceryModEvents/TyrannyModEvents）。
+  - 原 bug：Forge 侧注入比较写成 `event.getTabKey().location().equals(R67Tabs.RESTAURANT67.getKey())`，左边 ResourceLocation、右边 ResourceKey，**类型不同恒为 false**，导致奇异法术/横行霸道从未出现在页签；饥饿站台/肠道方块则完全没写注入。
+- **老板自己被送上餐桌**：`R67Config.ownerImmune` 默认从 false 改回 **true**。`affectPlayers` 仍为 true，其他玩家照常被捕获。
+- **横行霸道视角包 NPE**：`TyrannyNetwork.sendView` 对无网络连接的玩家发包会抛 `Connection.channel() is null`，已加跳过判断（真实玩家不受影响）。
+- **物品模型指向错误**：简易领域/落花之情的模型 `layer0` 曾误指 `business_license_67`，已改为各自纹理。
+
+### 视觉
+- 简易领域粒子环复刻 purgatory-domain：28 点彩色尘埃环、颜色按完整度白→金→红→黑分段、半径收缩、转速随完整度下降加快（`SimpleDomainParticleRenderer` 双版本）。
+- 纹理替换为用户提供的 clastar 素材：简易领域/落花之情/肠道方块。
+
+### 新增工具
+- `DevSelfTest`（双版本）：运行目录存在 `do-selftest.flag` 时，服务端启动后跑一次多人领域自检（FakePlayer 模拟 2 玩家），输出 `[SELFTEST] PASS/FAIL`，跑完删 flag。**14 项双版本全 PASS**。
+  - 覆盖：领域展开/重复拒绝/多人并存/实体冻结/老板免疫/简易领域中和/四模块展开/SealedRegions 登记/溃散还原/横行霸道展开。
+
+### 明确决策（勿当 bug 处理）
+- **横行霸道蚁人化缩放保持双版本不一致**：NeoForge 用 `Attributes.SCALE=0.25` 真缩小；Forge 1.20.1 无该属性，仅用肠道「1 格 = 4 格」相对缩小表现。用户 2026-11-29 明确选择「保持现状」，**不引入 Pehkui/Mixin**。
+
+### 未覆盖（需真人客户端验证）
+- 粒子/结界壳/覆层观感、奇异法术 GUI 交互、相机附身（第一/三人称、跨维度首包延迟）、实体造型（公厕/黄金巨蟒/围观群众/食物平台仍为程序化占位）。
+
 ## 5. 文档索引
 - 本文 HANDOFF.md（总览/契约/限制）。
 - EXPANSION.md（其他agent大扩展规格+协作契约）。
