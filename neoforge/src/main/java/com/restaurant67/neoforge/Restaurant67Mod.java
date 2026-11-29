@@ -1,7 +1,13 @@
 package com.restaurant67.neoforge;
 
 import com.restaurant67.common.R67Constants;
+import com.restaurant67.neoforge.intestine.IntestineMod;
 import com.restaurant67.neoforge.network.R67Network;
+import com.restaurant67.neoforge.sorcery.SorceryMod;
+import com.restaurant67.neoforge.station.StationNetwork;
+import com.restaurant67.neoforge.station.StationRegistries;
+import com.restaurant67.neoforge.toilet.ToiletModule;
+import com.restaurant67.neoforge.tyrancy.TyrannyMod;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -30,5 +36,13 @@ public final class Restaurant67Mod {
 
         // 事件监听由 DomainManager 上的 @EventBusSubscriber(modid=...) 自动注册到 GAME 总线，
         // 此处不再手动 register，避免重复触发。
+
+        // 领域展开大扩展：各模块自包含注册（EXPANSION §0）
+        IntestineMod.register(modEventBus);
+        StationRegistries.register(modEventBus);
+        modEventBus.addListener(StationNetwork::register);
+        ToiletModule.register(modEventBus);
+        SorceryMod.register(modEventBus);
+        TyrannyMod.register(modEventBus);
     }
 }

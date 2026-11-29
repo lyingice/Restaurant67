@@ -1,0 +1,42 @@
+{
+  "zh_cn": {
+    "item.restaurant67.station_talisman": "饥饿站台领域展开道具",
+    "entity.restaurant67.food_platform": "食物平台",
+    "tooltip.restaurant67.station.line1": "右键展开饥饿站台：垂直塔楼，食物从天而降。",
+    "tooltip.restaurant67.station.line2": "上层先吃，下层吃剩；右键平台取食。",
+    "message.restaurant67.station.deploy": "饥饿站台已展开",
+    "message.restaurant67.station.cooldown": "站台道具冷却中",
+    "message.restaurant67.station.active": "你已有活跃的饥饿站台",
+    "message.restaurant67.station.no_dimension": "站台维度不可用",
+    "message.restaurant67.station.assigned": "你被分配到了第 %s 层",
+    "message.restaurant67.station.expired": "饥饿站台存续时间结束，溃散",
+    "message.restaurant67.station.owner_gone": "站台主人消失，饥饿站台溃散",
+    "message.restaurant67.station.collapsed": "饥饿站台已溃散",
+    "message.restaurant67.station.returned": "站台溃散，你回到了原位",
+    "message.restaurant67.station.empty": "平台空空如也",
+    "message.restaurant67.station.taken": "取到了 %s",
+    "message.restaurant67.station.floor_tp": "已传送到第 %s 层",
+    "message.restaurant67.station.steal_none": "上层没有可传送的食物",
+    "message.restaurant67.station.steal_ok": "从上层传送来了 %s 份食物"
+  },
+  "en_us": {
+    "item.restaurant67.station_talisman": "Hunger Station Domain Talisman",
+    "entity.restaurant67.food_platform": "Food Platform",
+    "tooltip.restaurant67.station.line1": "Right-click to deploy the Hunger Station: a vertical tower with descending food.",
+    "tooltip.restaurant67.station.line2": "Upper floors eat first; right-click the platform to take food.",
+    "message.restaurant67.station.deploy": "Hunger Station deployed",
+    "message.restaurant67.station.cooldown": "Station talisman on cooldown",
+    "message.restaurant67.station.active": "You already have an active Hunger Station",
+    "message.restaurant67.station.no_dimension": "Station dimension unavailable",
+    "message.restaurant67.station.assigned": "You were assigned to floor %s",
+    "message.restaurant67.station.expired": "Hunger Station duration ended, collapsing",
+    "message.restaurant67.station.owner_gone": "Station owner gone, Hunger Station collapsing",
+    "message.restaurant67.station.collapsed": "Hunger Station collapsed",
+    "message.restaurant67.station.returned": "Station collapsed, you returned to your original position",
+    "message.restaurant67.station.empty": "The platform is empty",
+    "message.restaurant67.station.taken": "Took %s",
+    "message.restaurant67.station.floor_tp": "Teleported to floor %s",
+    "message.restaurant67.station.steal_none": "No food above to teleport",
+    "message.restaurant67.station.steal_ok": "Teleported %s food from above"
+  }
+}

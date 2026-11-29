@@ -1,0 +1,40 @@
+{
+  "zh_cn": {
+    "item.restaurant67.draft_stone_nut": "扎啤石螺母领域展开道具",
+    "entity.restaurant67.public_toilet": "公厕",
+    "entity.restaurant67.golden_python": "黄金巨蟒（其实是大便）",
+    "entity.restaurant67.spectator_mob": "围观群众",
+    "tooltip.restaurant67.toilet.line1": "右键：展开封闭式公厕领域",
+    "tooltip.restaurant67.toilet.line2": "蹲下右键：展开开放式公厕领域（范围×2）",
+    "tooltip.restaurant67.toilet.line3": "必中：把目标硬控在公厕上，围观满 5 人即社死处刑",
+    "message.restaurant67.toilet.on": "公厕领域展开！目标已被硬控在马桶上",
+    "message.restaurant67.toilet.on_open": "开放式公厕领域展开！",
+    "message.restaurant67.toilet.cooldown": "扎啤石螺母还在冷却中",
+    "message.restaurant67.toilet.already_active": "你已有一个活跃的公厕领域",
+    "message.restaurant67.toilet.neutralized": "目标的必中被反制了（简易领域/落花之情）",
+    "message.restaurant67.toilet.collapse": "公厕领域溃散，众生释放",
+    "message.restaurant67.toilet.victim_gone": "被命中者已消失，公厕领域随之溃散",
+    "message.restaurant67.toilet.shame_start": "围观群众已达五人！%s 羞愧难当……",
+    "message.restaurant67.toilet.shame_dead": "%s 被围观到羞愧暴毙！",
+    "message.restaurant67.toilet.shame_quit": "你因当众社死而退出了服务器……"
+  },
+  "en_us": {
+    "item.restaurant67.draft_stone_nut": "Draft Stone Nut Domain Talisman",
+    "entity.restaurant67.public_toilet": "Public Toilet",
+    "entity.restaurant67.golden_python": "Golden Python (Actually Poop)",
+    "entity.restaurant67.spectator_mob": "Spectator",
+    "tooltip.restaurant67.toilet.line1": "Use: deploy a sealed toilet domain",
+    "tooltip.restaurant67.toilet.line2": "Sneak-use: open toilet domain (radius x2)",
+    "tooltip.restaurant67.toilet.line3": "Sure-hit: pins the target on a toilet; 5 spectators = shame execution",
+    "message.restaurant67.toilet.on": "Toilet domain deployed! Target pinned on the toilet",
+    "message.restaurant67.toilet.on_open": "Open toilet domain deployed!",
+    "message.restaurant67.toilet.cooldown": "Draft Stone Nut is on cooldown",
+    "message.restaurant67.toilet.already_active": "You already have an active toilet domain",
+    "message.restaurant67.toilet.neutralized": "The sure-hit was neutralized (Simple Domain / Falling Blossom)",
+    "message.restaurant67.toilet.collapse": "Toilet domain collapsed, everyone released",
+    "message.restaurant67.toilet.victim_gone": "The victim is gone; the toilet domain collapses",
+    "message.restaurant67.toilet.shame_start": "Five spectators gathered! %s is dying of shame...",
+    "message.restaurant67.toilet.shame_dead": "%s was shamed to death by the crowd!",
+    "message.restaurant67.toilet.shame_quit": "You left the server out of public shame..."
+  }
+}

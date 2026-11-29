@@ -279,6 +279,8 @@ public class DomainManager extends SavedData {
         // 清理同 owner 的异常残留结界（正常流程因冷却不会存在）
         clearBarrier(level, ownerId);
         announceOpen(level, state);
+        // A：使用者自动喊话（以本人名义向该维度广播）
+        R67Chat.sayAsPlayer(level, owner, "这里是67餐厅，你们必须吃完这些东西，不然汪警卫会配你们。");
         // 封闭领域：若与现有封闭领域球体重叠则建立/加入合并组，否则生成独立壳体。
         // 开放领域没有结界，保持原逻辑不参与合并。
         if (!open) {

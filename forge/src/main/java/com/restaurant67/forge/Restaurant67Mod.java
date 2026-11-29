@@ -1,7 +1,13 @@
 package com.restaurant67.forge;
 
 import com.restaurant67.common.R67Constants;
+import com.restaurant67.forge.intestine.IntestineMod;
 import com.restaurant67.forge.network.R67Network;
+import com.restaurant67.forge.sorcery.SorceryMod;
+import com.restaurant67.forge.station.StationNetwork;
+import com.restaurant67.forge.station.StationRegistries;
+import com.restaurant67.forge.toilet.ToiletModule;
+import com.restaurant67.forge.tyrancy.TyrannyMod;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.ModLoadingContext;
@@ -35,5 +41,13 @@ public final class Restaurant67Mod {
         MinecraftForge.EVENT_BUS.register(DomainManager.class);
         // 注册方案D封禁与同步事件（挖掘/爆炸/传送/活塞、登录同步）
         MinecraftForge.EVENT_BUS.register(DomainProtectionEvents.class);
+
+        // 领域展开大扩展：各模块自包含注册（EXPANSION §0）
+        IntestineMod.register(modBus);
+        StationRegistries.register(modBus);
+        StationNetwork.register();
+        ToiletModule.register(modBus);
+        SorceryMod.register(modBus);
+        TyrannyMod.register(modBus);
     }
 }

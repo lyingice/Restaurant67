@@ -1,0 +1,8 @@
+{
+  "block.restaurant67.intestine_block": "肠道方块",
+  "message.restaurant67.intestine.enter": "你被吞入了 %s 的肠道……四周是温热的肉壁",
+  "message.restaurant67.intestine.exit": "你离开了肠道，回到宿主身边",
+  "message.restaurant67.intestine.expelled": "加速的消化系统把你逼出了体外！",
+  "message.restaurant67.intestine.expel_host": "你的肠道一阵翻涌，把入侵者挤了出去！",
+  "message.restaurant67.intestine.host_hurt": "你的肠道内壁被破坏了！"
+}

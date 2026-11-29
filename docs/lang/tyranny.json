@@ -1,0 +1,38 @@
+{
+  "zh_cn": {
+    "item.restaurant67.tyranny_talisman": "横行霸道领域展开道具",
+    "tooltip.restaurant67.tyranny.line1": "右键：展开横行霸道领域（蹲下=开放式）",
+    "tooltip.restaurant67.tyranny.line2": "领域内右键：进入视野目标体内；肠道内右键：附身宿主视角",
+    "tooltip.restaurant67.tyranny.line3": "蹲下右键：退出体内/溃散领域",
+    "message.restaurant67.tyranny.domain_closed": "横行霸道·封闭式领域展开",
+    "message.restaurant67.tyranny.domain_open": "横行霸道·开放式领域展开",
+    "message.restaurant67.tyranny.neutralized": "你的必中被中和了",
+    "message.restaurant67.tyranny.no_target": "视野内没有可进入的目标",
+    "message.restaurant67.tyranny.enter_failed": "无法进入该目标体内",
+    "message.restaurant67.tyranny.host_gone": "宿主已消失，无法附身",
+    "message.restaurant67.tyranny.view_first": "附身宿主·第一人称（右键切换）",
+    "message.restaurant67.tyranny.view_third": "附身宿主·第三人称（右键回到肠道）",
+    "message.restaurant67.tyranny.back_intestine": "已回到肠道",
+    "message.restaurant67.tyranny.expired": "横行霸道领域存续结束",
+    "message.restaurant67.tyranny.owner_gone": "横行霸道领域溃散",
+    "message.restaurant67.tyranny.collapsed": "横行霸道领域已溃散"
+  },
+  "en_us": {
+    "item.restaurant67.tyranny_talisman": "Tyranny Domain Talisman",
+    "tooltip.restaurant67.tyranny.line1": "Right-click: expand Tyranny domain (shift = open)",
+    "tooltip.restaurant67.tyranny.line2": "In domain: enter target's body; in intestine: possess host's view",
+    "tooltip.restaurant67.tyranny.line3": "Shift + right-click: exit body / collapse domain",
+    "message.restaurant67.tyranny.domain_closed": "Tyranny: sealed domain expanded",
+    "message.restaurant67.tyranny.domain_open": "Tyranny: open domain expanded",
+    "message.restaurant67.tyranny.neutralized": "Your sure-hit was neutralized",
+    "message.restaurant67.tyranny.no_target": "No target in sight to enter",
+    "message.restaurant67.tyranny.enter_failed": "Cannot enter this target's body",
+    "message.restaurant67.tyranny.host_gone": "Host is gone, cannot possess",
+    "message.restaurant67.tyranny.view_first": "Possessing host: first person (right-click to cycle)",
+    "message.restaurant67.tyranny.view_third": "Possessing host: third person (right-click to return)",
+    "message.restaurant67.tyranny.back_intestine": "Returned to the intestine",
+    "message.restaurant67.tyranny.expired": "Tyranny domain expired",
+    "message.restaurant67.tyranny.owner_gone": "Tyranny domain collapsed",
+    "message.restaurant67.tyranny.collapsed": "Tyranny domain collapsed"
+  }
+}

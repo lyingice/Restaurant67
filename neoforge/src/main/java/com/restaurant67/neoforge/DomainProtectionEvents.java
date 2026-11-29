@@ -47,7 +47,8 @@ public final class DomainProtectionEvents {
         // 结界块可能略超出领域球（壳厚度），优先按管理列表识别归属
         boolean barrierBlock = event.getState().is(R67Blocks.DOMAIN_BARRIER_67.get());
         UUID barrierOwner = barrierBlock ? manager.findBarrierOwner(event.getPos()) : null;
-        if (barrierOwner == null && !manager.isSealed(level, event.getPos())) {
+        if (barrierOwner == null && !manager.isSealed(level, event.getPos())
+                && !SealedRegions.isSealed(level, event.getPos())) {
             return;
         }
         Player player = event.getPlayer();
@@ -88,7 +89,8 @@ public final class DomainProtectionEvents {
         DomainManager manager = DomainManager.get(level);
         boolean barrierBlock = event.getState().is(R67Blocks.DOMAIN_BARRIER_67.get());
         boolean sealed = manager.isSealed(level, target.get())
-                || (barrierBlock && manager.findBarrierOwner(target.get()) != null);
+                || (barrierBlock && manager.findBarrierOwner(target.get()) != null)
+                || SealedRegions.isSealed(level, target.get());
         if (!sealed) {
             return;
         }
@@ -107,10 +109,10 @@ public final class DomainProtectionEvents {
             return;
         }
         DomainManager manager = DomainManager.get(level);
-        if (manager.activeDomains().isEmpty()) {
+        if (manager.activeDomains().isEmpty() && !SealedRegions.hasAny(level)) {
             return;
         }
-        event.getAffectedBlocks().removeIf(pos -> manager.isSealed(level, pos));
+        event.getAffectedBlocks().removeIf(pos -> manager.isSealed(level, pos) || SealedRegions.isSealed(level, pos));
     }
 
     /** 传送拦截：从领域内传送到领域外视为越界逃脱，直接取消。 */
@@ -121,9 +123,11 @@ public final class DomainProtectionEvents {
             return;
         }
         DomainManager manager = DomainManager.get(level);
-        if (manager.isInsideAnyDomain(entity.getX(), entity.getY(), entity.getZ())
-                && !manager.isInsideAnyDomain(
-                        event.getTargetX(), event.getTargetY(), event.getTargetZ())) {
+        boolean fromInside = manager.isInsideAnyDomain(entity.getX(), entity.getY(), entity.getZ())
+                || SealedRegions.contains(level, entity.getX(), entity.getY(), entity.getZ());
+        boolean toInside = manager.isInsideAnyDomain(event.getTargetX(), event.getTargetY(), event.getTargetZ())
+                || SealedRegions.contains(level, event.getTargetX(), event.getTargetY(), event.getTargetZ());
+        if (fromInside && !toInside) {
             event.setCanceled(true);
         }
     }
@@ -135,7 +139,8 @@ public final class DomainProtectionEvents {
         if (!(entity.level() instanceof ServerLevel level)) {
             return;
         }
-        if (DomainManager.get(level).isInsideAnyDomain(entity.getX(), entity.getY(), entity.getZ())) {
+        if (DomainManager.get(level).isInsideAnyDomain(entity.getX(), entity.getY(), entity.getZ())
+                || SealedRegions.contains(level, entity.getX(), entity.getY(), entity.getZ())) {
             event.setCanceled(true);
         }
     }
@@ -148,7 +153,9 @@ public final class DomainProtectionEvents {
         }
         DomainManager manager = DomainManager.get(level);
         if (manager.isSealed(level, event.getPos())
-                || manager.isSealed(level, event.getFaceOffsetPos())) {
+                || manager.isSealed(level, event.getFaceOffsetPos())
+                || SealedRegions.isSealed(level, event.getPos())
+                || SealedRegions.isSealed(level, event.getFaceOffsetPos())) {
             event.setCanceled(true);
         }
     }
