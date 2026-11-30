@@ -35,8 +35,6 @@ public class StationStrawberryTowerRenderer extends EntityRenderer<StationStrawb
                        PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
         poseStack.pushPose();
         poseStack.mulPose(Axis.YP.rotationDegrees(180.0F - entityYaw));
-        // 缓慢自转，让四层错位形成旋涡流动感
-        poseStack.mulPose(Axis.YP.rotationDegrees((entity.tickCount + partialTick) * SPIN_PER_TICK));
         poseStack.scale(-1.0F, -1.0F, 1.0F);
         poseStack.translate(0.0F, -1.501F, 0.0F);
         VertexConsumer consumer = buffer.getBuffer(this.model.renderType(TEXTURE));

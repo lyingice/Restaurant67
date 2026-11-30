@@ -37,39 +37,40 @@ public class StationPlateModel<T extends Entity> extends EntityModel<T> {
     public static LayerDefinition createBodyLayer() {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
-        // 底盘：8×0.5×8，略低于边沿，形成托盘内凹
-        root.addOrReplaceChild("bottom", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-4F, -0.5F, -4F, 8F, 0.5F, 8F),
+        // 坐标说明：MC 实体模型里 y 负值向上，offset y=24 是脚底基准。
+        // 上层：10×10 外环（4 条边），y -2~-1，是盘沿
+        root.addOrReplaceChild("rimN", CubeListBuilder.create()
+                        .texOffs(0, 0).addBox(-5F, -2F, -5F, 10F, 1F, 1F),
                 PartPose.offset(0F, 24F, 0F));
-        // 四条边沿：外径 10×10、边宽 1、高 1
-        root.addOrReplaceChild("sideN", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-5F, 0F, -5F, 10F, 1F, 1F),
+        root.addOrReplaceChild("rimS", CubeListBuilder.create()
+                        .texOffs(0, 0).addBox(-5F, -2F, 4F, 10F, 1F, 1F),
                 PartPose.offset(0F, 24F, 0F));
-        root.addOrReplaceChild("sideS", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-5F, 0F, 4F, 10F, 1F, 1F),
+        root.addOrReplaceChild("rimW", CubeListBuilder.create()
+                        .texOffs(0, 0).addBox(-5F, -2F, -4F, 1F, 1F, 8F),
                 PartPose.offset(0F, 24F, 0F));
-        root.addOrReplaceChild("sideW", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-5F, 0F, -4F, 1F, 1F, 8F),
+        root.addOrReplaceChild("rimE", CubeListBuilder.create()
+                        .texOffs(0, 0).addBox(4F, -2F, -4F, 1F, 1F, 8F),
                 PartPose.offset(0F, 24F, 0F));
-        root.addOrReplaceChild("sideE", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(4F, 0F, -4F, 1F, 1F, 8F),
+        // 下层：8×8 内底，y -1~0，比盘沿低 1 个单位 → 从上方看是凹盘
+        root.addOrReplaceChild("floor", CubeListBuilder.create()
+                        .texOffs(0, 0).addBox(-4F, -1F, -4F, 8F, 1F, 8F),
                 PartPose.offset(0F, 24F, 0F));
-        // 四角 45° 斜条：把方形角切成八边形，视觉上更接近圆盘
+        // 四角 45° 斜条：把 10×10 的方角切成八边形，与盘沿同层
         float bevelLen = 4.14F;
         float half = bevelLen / 2.0F;
         float corner = 3.535F;
         float r45 = (float) Math.toRadians(45.0D);
         root.addOrReplaceChild("bevelPP", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-0.5F, 0F, -half, 1F, 1F, bevelLen),
+                        .texOffs(0, 0).addBox(-0.5F, -2F, -half, 1F, 1F, bevelLen),
                 PartPose.offsetAndRotation(corner, 24F, corner, 0F, -r45, 0F));
         root.addOrReplaceChild("bevelNN", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-0.5F, 0F, -half, 1F, 1F, bevelLen),
+                        .texOffs(0, 0).addBox(-0.5F, -2F, -half, 1F, 1F, bevelLen),
                 PartPose.offsetAndRotation(-corner, 24F, -corner, 0F, -r45, 0F));
         root.addOrReplaceChild("bevelPN", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-0.5F, 0F, -half, 1F, 1F, bevelLen),
+                        .texOffs(0, 0).addBox(-0.5F, -2F, -half, 1F, 1F, bevelLen),
                 PartPose.offsetAndRotation(corner, 24F, -corner, 0F, r45, 0F));
         root.addOrReplaceChild("bevelNP", CubeListBuilder.create()
-                        .texOffs(0, 0).addBox(-0.5F, 0F, -half, 1F, 1F, bevelLen),
+                        .texOffs(0, 0).addBox(-0.5F, -2F, -half, 1F, 1F, bevelLen),
                 PartPose.offsetAndRotation(-corner, 24F, corner, 0F, r45, 0F));
         return LayerDefinition.create(mesh, 64, 64);
     }

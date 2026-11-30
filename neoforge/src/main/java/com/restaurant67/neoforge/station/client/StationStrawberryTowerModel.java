@@ -15,7 +15,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 
 /**
- * 站台版草莓塔模型：四层渐缩 + 每层绕 Y 轴递增旋转，形成「旋涡塔」造型。
+ * 站台版草莓塔模型：四层渐缩、上下对齐叠放（与黄金巨蟒同一套基准与轮廓语言）。
  */
 public class StationStrawberryTowerModel<T extends Entity> extends EntityModel<T> {
 
@@ -36,19 +36,20 @@ public class StationStrawberryTowerModel<T extends Entity> extends EntityModel<T
     public static LayerDefinition createBodyLayer() {
         MeshDefinition mesh = new MeshDefinition();
         PartDefinition root = mesh.getRoot();
-        float step = (float) Math.toRadians(15.0D);
+        // 四层自下而上对齐叠放：offset y=24 是 MC 实体模型的脚底基准，
+        // 用 PartPose.rotation(...) 会把 offset 归零导致整座塔悬空到头顶上方
         root.addOrReplaceChild("l0", CubeListBuilder.create()
                         .texOffs(0, 0).addBox(-7.0F, -4.0F, -7.0F, 14.0F, 4.0F, 14.0F),
-                PartPose.rotation(0.0F, 0.0F, 0.0F));
+                PartPose.offset(0.0F, 24.0F, 0.0F));
         root.addOrReplaceChild("l1", CubeListBuilder.create()
                         .texOffs(0, 18).addBox(-5.5F, -8.0F, -5.5F, 11.0F, 4.0F, 11.0F),
-                PartPose.rotation(0.0F, step, 0.0F));
+                PartPose.offset(0.0F, 24.0F, 0.0F));
         root.addOrReplaceChild("l2", CubeListBuilder.create()
                         .texOffs(0, 33).addBox(-4.0F, -11.5F, -4.0F, 8.0F, 4.0F, 8.0F),
-                PartPose.rotation(0.0F, step * 2.0F, 0.0F));
+                PartPose.offset(0.0F, 24.0F, 0.0F));
         root.addOrReplaceChild("l3", CubeListBuilder.create()
                         .texOffs(0, 45).addBox(-2.5F, -14.5F, -2.5F, 5.0F, 3.0F, 5.0F),
-                PartPose.rotation(0.0F, step * 3.0F, 0.0F));
+                PartPose.offset(0.0F, 24.0F, 0.0F));
         return LayerDefinition.create(mesh, 64, 64);
     }
 
