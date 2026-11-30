@@ -37,10 +37,15 @@ public final class StationFoodGrid {
         BOWL,
         /** 黄金巨蟒（全部食物被取走后由木碗变来）。 */
         PYTHON,
-        /** 草莓塔（与黄金巨蟒同批混出，吃了短暂免疫饿死判定）。 */
-        STRAWBERRY,
         /** 空（蟒/塔被吃掉后）。 */
-        EMPTY
+        EMPTY,
+        /**
+         * 草莓塔（与黄金巨蟒同批混出，吃了短暂免疫饿死判定）。
+         *
+         * <p>刻意排在 EMPTY 之后：九格存档按 ordinal 序列化，新增状态只能追加在末尾，
+         * 否则旧存档里的 EMPTY 会被误读成新状态。
+         */
+        STRAWBERRY
     }
 
     private final Kind[] kinds = new Kind[CELLS];

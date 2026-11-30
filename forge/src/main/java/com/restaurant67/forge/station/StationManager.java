@@ -789,13 +789,15 @@ public final class StationManager extends SavedData {
         int cell = state.grid.firstFood();
         if (cell >= 0) {
             ItemStack taken = state.grid.takeFood(cell);
+            // 必须先取显示名：Inventory.add(...) 会把传入的 stack 数量清零（成功后变成空堆）
+            Component foodName = taken.getHoverName();
             giveFood(player, taken);
             if (record != null) {
                 record.lastFedTick = now;
                 record.warned = false;
             }
             player.displayClientMessage(Component.translatable(
-                    "message.restaurant67.station.taken", taken.getHoverName()), true);
+                    "message.restaurant67.station.taken", foodName), true);
             afterGridChanged(station, state);
             setDirty();
             return true;
