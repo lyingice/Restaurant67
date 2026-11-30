@@ -5,6 +5,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.LivingEntity;
@@ -33,7 +34,8 @@ import java.util.List;
 public class TyrannyTalismanItem extends Item {
 
     /** 射线取目标的最大距离（格）。 */
-    private static final double TARGET_RANGE = 32.0D;
+    /** 进入体内所需距离：贴到目标背后 2 格内。 */
+    private static final double BACK_RANGE = 2.0D;
 
     public TyrannyTalismanItem(Properties properties) {
         super(properties);
@@ -93,11 +95,12 @@ public class TyrannyTalismanItem extends Item {
                         "message.restaurant67.tyranny.collapsed");
                 return InteractionResultHolder.success(stack);
             }
-            // 已有领域时按视野目标手动进入（deploy 已自动尝试过一次宿主进入）
-            LivingEntity target = TyrannyTargeting.findTarget(serverPlayer, TARGET_RANGE);
+            // 已有领域：必须站到「领域内、2 格范围内、目标背后」才进得去
+            LivingEntity target = findBackTarget(domains, serverPlayer);
             if (target == null) {
                 serverPlayer.displayClientMessage(
-                        Component.translatable("message.restaurant67.tyranny.no_target"), true);
+                        Component.translatable("message.restaurant67.tyranny.need_behind",
+                                (int) BACK_RANGE), true);
                 return InteractionResultHolder.fail(stack);
             }
             if (intestine.enterBody(serverPlayer, target)) {
@@ -134,5 +137,42 @@ public class TyrannyTalismanItem extends Item {
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.restaurant67.tyranny.line3")
                 .withStyle(ChatFormatting.GRAY));
+    }
+
+    /**
+     * 选「可以进入体内」的目标：领域内 + 2 格内 + 站在其背后。
+     *
+     * <p>背后判定：目标自身朝向与「目标→玩家」水平方向的夹角 > 90°（即玩家在目标身后半球）。
+     */
+    private static LivingEntity findBackTarget(TyrannyDomainManager domains, ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        double rangeSqr = BACK_RANGE * BACK_RANGE;
+        LivingEntity best = null;
+        double bestSqr = rangeSqr;
+        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class,
+                player.getBoundingBox().inflate(BACK_RANGE),
+                e -> e != player && e.isAlive() && !e.isSpectator())) {
+            double distanceSqr = player.distanceToSqr(entity);
+            if (distanceSqr > bestSqr || !domains.isInsideDomain(player, entity)) {
+                continue;
+            }
+            if (!isBehind(player, entity)) {
+                continue;
+            }
+            bestSqr = distanceSqr;
+            best = entity;
+        }
+        return best;
+    }
+
+    /** 玩家是否位于目标身后半球（水平分量点积为负）。 */
+    private static boolean isBehind(ServerPlayer player, LivingEntity target) {
+        Vec3 look = target.getLookAngle();
+        Vec3 toPlayer = new Vec3(player.getX() - target.getX(), 0.0D, player.getZ() - target.getZ());
+        if (toPlayer.lengthSqr() < 1.0E-4D) {
+            return true; // 完全重合，算贴背
+        }
+        toPlayer = toPlayer.normalize();
+        return look.x * toPlayer.x + look.z * toPlayer.z < 0.0D;
     }
 }

@@ -153,5 +153,6 @@
   "message.restaurant67.toilet.face_fail": "Face recognition failed! The technique fizzled and the gauntlet is locked",
   "message.restaurant67.falling_blossom_blocked": "Falling Blossom deflected that sure-hit",
   "message.restaurant67.falling_blossom_break": "Falling Blossom failed to deflect that hit",
-  "entity.restaurant67.station_plate": "Plate"
+  "entity.restaurant67.station_plate": "Plate",
+  "message.restaurant67.tyranny.need_behind": "Can't get in: stand behind a target inside your domain (within %s blocks) and right-click"
 }

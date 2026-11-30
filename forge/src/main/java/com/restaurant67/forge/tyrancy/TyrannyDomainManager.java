@@ -18,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -75,6 +76,25 @@ public final class TyrannyDomainManager extends SavedData {
     }
 
     /**
+     * 目标是否在该 owner 的领域球内（维度一致 + 球面距离判定）。
+     *
+     * <p>「进入体内」只对领域内的目标生效。
+     */
+    public boolean isInsideDomain(ServerPlayer owner, Entity target) {
+        DomainState state = active.get(owner.getUUID());
+        if (state == null || target.level() != owner.level()) {
+            return false;
+        }
+        if (!state.originDimension.equals(target.level().dimension().location().toString())) {
+            return false;
+        }
+        double dx = target.getX() - state.ox;
+        double dy = target.getY() - state.oy;
+        double dz = target.getZ() - state.oz;
+        return dx * dx + dy * dy + dz * dz <= (double) state.radius * state.radius;
+    }
+
+    /**
      * 展开横行霸道领域。
      *
      * @param open true=开放式（半径×2，无结界）；false=封闭式（半径16，注册 SealedRegions）
@@ -88,8 +108,7 @@ public final class TyrannyDomainManager extends SavedData {
         ServerLevel origin = owner.serverLevel();
         long now = server.overworld().getGameTime();
         int radius = open ? CLOSED_RADIUS * 2 : CLOSED_RADIUS;
-        // 蚁人化：展开时先锁定宿主（视线拾取优先，否则 8 格内最近非玩家生物）
-        LivingEntity host = TyrannyTargeting.findHost(owner, HOST_RANGE);
+        // 展开只负责立领域；进入体内改由「站到目标背后 2 格内右键」手动触发
         DomainState state = new DomainState(owner.getUUID(),
                 origin.dimension().location().toString(),
                 owner.getX(), owner.getY(), owner.getZ(),
@@ -119,20 +138,6 @@ public final class TyrannyDomainManager extends SavedData {
                 ? "message.restaurant67.tyranny.domain_open"
                 : "message.restaurant67.tyranny.domain_closed"), true);
 
-        // 蚁人化：有宿主则缩小送入其肠道；无宿主仅保留加速不进入。
-        // 1.20.1 无 Attributes.SCALE：不强行 render 缩放，以肠道「1 格 = 4 格」的相对缩小表现代替并记录标记。
-        if (host != null) {
-            IntestineManager intestine = IntestineManager.get(origin);
-            if (intestine.enterBody(owner, host)) {
-                TyrannyViewManager.enterIntestine(owner);
-                state.hostId = host.getUUID();
-                state.antMan = true;
-                setDirty();
-            } else {
-                owner.displayClientMessage(
-                        Component.translatable("message.restaurant67.tyranny.enter_failed"), true);
-            }
-        }
         return true;
     }
 

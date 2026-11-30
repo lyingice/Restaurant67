@@ -153,5 +153,6 @@
   "message.restaurant67.toilet.face_fail": "人脸识别未通过！本次术式未生效，手套锁定中",
   "message.restaurant67.falling_blossom_blocked": "落花之情挡下了这一次必中",
   "message.restaurant67.falling_blossom_break": "落花之情没能弹开这一击",
-  "entity.restaurant67.station_plate": "盘子"
+  "entity.restaurant67.station_plate": "盘子",
+  "message.restaurant67.tyranny.need_behind": "进不去：要先站到领域内目标的背后 %s 格以内再右键"
 }
