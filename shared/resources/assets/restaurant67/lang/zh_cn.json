@@ -85,7 +85,7 @@
   "gui.restaurant67.sorcery.dimension": "维度：%s",
   "gui.restaurant67.sorcery.open_portal": "开启传送门（存在5秒）",
   "gui.restaurant67.sorcery.save_pos": "保存坐标",
-  "gui.restaurant67.sorcery.digest": "加速消化系统",
+  "gui.restaurant67.sorcery.digest": "加速自己的消化系统",
   "gui.restaurant67.sorcery.deploy_closed": "领域展开·封闭",
   "gui.restaurant67.sorcery.deploy_open": "领域展开·开放",
   "gui.restaurant67.sorcery.station_floor": "传送到该楼层",
@@ -147,5 +147,7 @@
   "message.restaurant67.station.starve_neutralized": "必中被中和，这次没有把你配掉",
   "message.restaurant67.station.pythons": "九格食物见底，木碗全都变成了黄金巨蟒……",
   "message.restaurant67.station.python_eaten": "你吃下了一条黄金巨蟒，肠胃开始剧烈翻腾",
-  "message.restaurant67.station.python_neutralized": "必中被中和，黄金巨蟒还盘在那里"
+  "message.restaurant67.station.python_neutralized": "必中被中和，黄金巨蟒还盘在那里",
+  "message.restaurant67.sorcery.shout_self": "看我加速自己的消化系统",
+  "message.restaurant67.sorcery.digest_self": "消化系统狂转：%s 秒内饥饿值飞速消耗，趁机多吃几份"
 }

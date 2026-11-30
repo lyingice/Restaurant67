@@ -30,7 +30,7 @@ public final class SorceryActionHandler {
             case SorceryActionPacket.OPEN_PORTAL -> openPortal(player, packet);
             case SorceryActionPacket.SAVE_POS -> savePos(player, packet);
             case SorceryActionPacket.DELETE_POS -> deletePos(player, packet);
-            case SorceryActionPacket.DIGEST -> SorceryCaster.castDigest(player);
+            case SorceryActionPacket.DIGEST -> SorceryCaster.castDigestSelf(player);
             case SorceryActionPacket.DEPLOY_CLOSED -> deploy(player, false);
             case SorceryActionPacket.DEPLOY_OPEN -> deploy(player, true);
             case SorceryActionPacket.STATION_FLOOR -> stationFloor(player, packet.floor());

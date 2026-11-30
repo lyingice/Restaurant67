@@ -127,6 +127,40 @@ public final class SorceryCaster {
         }
     }
 
+
+    /** 自用时饥饿加速时长（tick）：600 = 30 秒，足够把一层食物吃空一轮。 */
+    private static final int SELF_HUNGER_TICKS = 600;
+    /** 自用时饥饿等级（3 = IV 级）：饥饿值消耗很快，用来腾出进食空间。 */
+    private static final int SELF_HUNGER_AMPLIFIER = 3;
+    /** 自用时反胃时长（tick）：只做短暂的视觉反馈，不长时间干扰操作。 */
+    private static final int SELF_CONFUSION_TICKS = 100;
+
+    /**
+     * 对自己施放加速消化系统（GUI 专用）。
+     *
+     * <p>与对他人施放的区别：核心目的是<b>加速自身饥饿值消耗</b>，让自己能连续吃下更多食物
+     * （饥饿站台高层抢食、清空本层食物的用法）。因此给强饥饿效果、反胃仅作短暂反馈；
+     * 仍然计入腹泻累积——自愿使用同样要承担「吃太猛会腹泻」的代价。
+     */
+    public static void castDigestSelf(ServerPlayer caster) {
+        ServerLevel level = caster.serverLevel();
+        R67Chat.sayAsPlayer(level, caster,
+                Component.translatable("message.restaurant67.sorcery.shout_self").getString());
+        caster.addEffect(new MobEffectInstance(MobEffects.CONFUSION,
+                SELF_CONFUSION_TICKS, 0, false, true, true));
+        caster.addEffect(new MobEffectInstance(MobEffects.HUNGER,
+                SELF_HUNGER_TICKS, SELF_HUNGER_AMPLIFIER, false, true, true));
+        caster.displayClientMessage(Component.translatable(
+                "message.restaurant67.sorcery.digest_self", SELF_HUNGER_TICKS / 20), true);
+        // 腹泻累积：自用同样计入，第 3 次仍会腹泻
+        SorceryDigestData.Result result = SorceryDigestData.get(level).noteDigest(level, caster);
+        report(caster, caster, result, true);
+        level.sendParticles(ParticleTypes.WITCH, caster.getX(), caster.getY() + 1.0D, caster.getZ(),
+                16, 0.35D, 0.6D, 0.35D, 0.02D);
+        level.playSound(null, caster.getX(), caster.getY(), caster.getZ(),
+                R67Sounds.DOMAIN_OPEN.get(), SoundSource.PLAYERS, 0.6F, 1.6F);
+    }
+
     /**
      * 联动钩子：把宿主体内的横行霸道进入者逼出肠道。
      * intestine 模块就绪后为真实调用（{@code expelIntrudersOf}）。

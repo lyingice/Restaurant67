@@ -85,7 +85,7 @@
   "gui.restaurant67.sorcery.dimension": "Dimension: %s",
   "gui.restaurant67.sorcery.open_portal": "Open Portal (5s)",
   "gui.restaurant67.sorcery.save_pos": "Save",
-  "gui.restaurant67.sorcery.digest": "Accelerate Digestion",
+  "gui.restaurant67.sorcery.digest": "Accelerate your own digestion",
   "gui.restaurant67.sorcery.deploy_closed": "Domain: Sealed",
   "gui.restaurant67.sorcery.deploy_open": "Domain: Open",
   "gui.restaurant67.sorcery.station_floor": "Go to Floor",
@@ -147,5 +147,7 @@
   "message.restaurant67.station.starve_neutralized": "The sure-hit was neutralized, you were spared this time",
   "message.restaurant67.station.pythons": "The nine cells are empty of food; every bowl turned into a golden python...",
   "message.restaurant67.station.python_eaten": "You ate a golden python and your stomach is churning violently",
-  "message.restaurant67.station.python_neutralized": "The sure-hit was neutralized; the golden python stays coiled there"
+  "message.restaurant67.station.python_neutralized": "The sure-hit was neutralized; the golden python stays coiled there",
+  "message.restaurant67.sorcery.shout_self": "Watch me accelerate my own digestion",
+  "message.restaurant67.sorcery.digest_self": "Your gut is churning: hunger drains fast for %s seconds — eat while you can"
 }
