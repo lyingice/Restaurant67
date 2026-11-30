@@ -26,9 +26,9 @@
   "item.restaurant67.falling_blossom_charm": "落花之情",
   "effect.restaurant67.falling_blossom": "落花之情",
   "tooltip.restaurant67.simple_domain.line1": "右键在脚底激活简易领域。",
-  "tooltip.restaurant67.simple_domain.line2": "圆内可中和术式必中；在他人领域内时完整度快速下降。",
+  "tooltip.restaurant67.simple_domain.line2": "圆内可完全中和术式必中；在他人领域内时完整度快速下降。",
   "tooltip.restaurant67.falling_blossom.line1": "右键获得 60 秒落花之情效果。",
-  "tooltip.restaurant67.falling_blossom.line2": "效果期间自动反击/抵消术式必中。",
+  "tooltip.restaurant67.falling_blossom.line2": "效果期间按概率弹开术式必中（不是百分百），每次弹开都会消耗持续时间。",
   "message.restaurant67.simple_domain_on": "简易领域已展开",
   "message.restaurant67.simple_domain_active": "你的简易领域仍在维持中",
   "message.restaurant67.simple_domain_end": "简易领域已溃散",
@@ -39,7 +39,7 @@
   "message.restaurant67.customer_survived": "「%1$s」完整吃完，从领域中活了下来",
   "message.restaurant67.health_unstable": "老板体力不支！领域正在失稳",
   "message.restaurant67.owner_weak": "老板过于虚弱，无法维持领域",
-  "message.restaurant67.falling_blossom_on": "落花之情：60 秒内必中被中和",
+  "message.restaurant67.falling_blossom_on": "落花之情：60 秒内削减必中，每次弹开消耗 8 秒",
   "message.restaurant67.falling_blossom_cooldown": "落花之情冷却中",
   "item.restaurant67.station_talisman": "饥饿站台领域展开道具",
   "entity.restaurant67.food_platform": "美食升降板",
@@ -150,5 +150,8 @@
   "message.restaurant67.toilet.snap_kill_multi": "无限手套抹去了 %s 个目标（其中包括 %s）",
   "message.restaurant67.toilet.face_ok": "人脸识别通过：欢迎回来，灭建国",
   "message.restaurant67.toilet.face_ok_broadcast": "关于 %s：欢迎回来，灭建国。",
-  "message.restaurant67.toilet.face_fail": "人脸识别未通过！本次术式未生效，手套锁定中"
+  "message.restaurant67.toilet.face_fail": "人脸识别未通过！本次术式未生效，手套锁定中",
+  "message.restaurant67.falling_blossom_blocked": "落花之情挡下了这一次必中",
+  "message.restaurant67.falling_blossom_break": "落花之情没能弹开这一击",
+  "entity.restaurant67.station_plate": "盘子"
 }

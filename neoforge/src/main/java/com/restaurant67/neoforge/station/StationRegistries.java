@@ -66,6 +66,18 @@ public final class StationRegistries {
                             .fireImmune()
                             .build("station_strawberry_tower"));
 
+    /** 站台版盘子：食物被取走后摆在该格上（几何取自 plate.bbmodel）。 */
+    public static final DeferredHolder<EntityType<?>, EntityType<StationPlateEntity>> STATION_PLATE =
+            ENTITY_TYPES.register(
+                    "station_plate",
+                    () -> EntityType.Builder.<StationPlateEntity>of(StationPlateEntity::new, MobCategory.MISC)
+                            .sized(1.2F, 0.25F)
+                            .clientTrackingRange(8)
+                            .updateInterval(20)
+                            .noSave()
+                            .fireImmune()
+                            .build("station_plate"));
+
     private StationRegistries() {
     }
 

@@ -333,12 +333,15 @@ public final class StationManager extends SavedData {
             StationFoodGrid.Kind kind = state.grid.kind(cell);
             boolean wantPython = kind == StationFoodGrid.Kind.PYTHON;
             boolean wantTower = kind == StationFoodGrid.Kind.STRAWBERRY;
+            boolean wantPlate = kind == StationFoodGrid.Kind.BOWL;
+            boolean wanted = wantPython || wantTower || wantPlate;
             UUID id = state.pythonIds.get(cell);
             Entity existing = id == null ? null : station.getEntity(id);
             boolean alive = existing != null && !existing.isRemoved()
                     && (wantPython ? existing instanceof StationGoldenPythonEntity
-                            : wantTower && existing instanceof StationStrawberryTowerEntity);
-            if ((wantPython || wantTower) && !alive) {
+                            : wantTower ? existing instanceof StationStrawberryTowerEntity
+                            : wantPlate && existing instanceof StationPlateEntity);
+            if (wanted && !alive) {
                 if (existing != null) {
                     existing.discard();
                     state.pythonIds.remove(cell);
@@ -356,7 +359,7 @@ public final class StationManager extends SavedData {
                     python.setStationOwner(state.owner);
                     python.setCellIndex(cell);
                     spawned = python;
-                } else {
+                } else if (wantTower) {
                     StationStrawberryTowerEntity tower =
                             StationRegistries.STATION_STRAWBERRY_TOWER.get().create(station);
                     if (tower == null) {
@@ -365,15 +368,25 @@ public final class StationManager extends SavedData {
                     tower.setStationOwner(state.owner);
                     tower.setCellIndex(cell);
                     spawned = tower;
+                } else {
+                    // 空盘：食物被取走后摆在该格上（几何来自 plate.bbmodel）
+                    StationPlateEntity plate =
+                            StationRegistries.STATION_PLATE.get().create(station);
+                    if (plate == null) {
+                        continue;
+                    }
+                    plate.setStationOwner(state.owner);
+                    plate.setCellIndex(cell);
+                    spawned = plate;
                 }
                 spawned.moveTo(cellX(state, cell), y, cellZ(state, cell), 0.0F, 0.0F);
                 if (station.addFreshEntity(spawned)) {
                     state.pythonIds.put(cell, spawned.getUUID());
                 }
-            } else if (!wantPython && !wantTower && alive) {
+            } else if (!wanted && alive) {
                 existing.discard();
                 state.pythonIds.remove(cell);
-            } else if ((wantPython || wantTower) && alive) {
+            } else if (wanted && alive) {
                 if (Math.abs(existing.getY() - y) > 0.05D) {
                     existing.moveTo(cellX(state, cell), y, cellZ(state, cell), existing.getYRot(), existing.getXRot());
                     existing.setDeltaMovement(Vec3.ZERO);

@@ -26,9 +26,9 @@
   "item.restaurant67.falling_blossom_charm": "Falling Blossom",
   "effect.restaurant67.falling_blossom": "Falling Blossom",
   "tooltip.restaurant67.simple_domain.line1": "Right-click to deploy a simple domain at your feet.",
-  "tooltip.restaurant67.simple_domain.line2": "Neutralizes sure-hit inside; integrity drains faster inside another domain.",
+  "tooltip.restaurant67.simple_domain.line2": "Fully neutralizes sure-hits inside the circle; integrity drains fast inside another domain.",
   "tooltip.restaurant67.falling_blossom.line1": "Right-click to gain Falling Blossom for 60 seconds.",
-  "tooltip.restaurant67.falling_blossom.line2": "While active, sure-hit effects are automatically countered.",
+  "tooltip.restaurant67.falling_blossom.line2": "While active, has a chance to deflect sure-hit effects (not guaranteed); each deflection consumes duration.",
   "message.restaurant67.simple_domain_on": "Simple Domain activated",
   "message.restaurant67.simple_domain_active": "Your simple domain is already active",
   "message.restaurant67.simple_domain_end": "Your simple domain has collapsed",
@@ -39,7 +39,7 @@
   "message.restaurant67.customer_survived": "%1$s finished the meal and survived the domain",
   "message.restaurant67.health_unstable": "The owner is weakening! The domain is destabilizing",
   "message.restaurant67.owner_weak": "The owner is too weak to maintain the domain",
-  "message.restaurant67.falling_blossom_on": "Falling Blossom: sure-hit neutralized for 60 seconds",
+  "message.restaurant67.falling_blossom_on": "Falling Blossom: sure-hits are blunted for 60s, each deflection costs 8s",
   "message.restaurant67.falling_blossom_cooldown": "Falling Blossom Charm is on cooldown",
   "item.restaurant67.station_talisman": "Hunger Station Domain Talisman",
   "entity.restaurant67.food_platform": "Food Lift Platform",
@@ -150,5 +150,8 @@
   "message.restaurant67.toilet.snap_kill_multi": "The Infinity Gauntlet erased %s targets (including %s)",
   "message.restaurant67.toilet.face_ok": "Face recognition passed: welcome back, Mie Jianguo",
   "message.restaurant67.toilet.face_ok_broadcast": "About %s: welcome back, Mie Jianguo.",
-  "message.restaurant67.toilet.face_fail": "Face recognition failed! The technique fizzled and the gauntlet is locked"
+  "message.restaurant67.toilet.face_fail": "Face recognition failed! The technique fizzled and the gauntlet is locked",
+  "message.restaurant67.falling_blossom_blocked": "Falling Blossom deflected that sure-hit",
+  "message.restaurant67.falling_blossom_break": "Falling Blossom failed to deflect that hit",
+  "entity.restaurant67.station_plate": "Plate"
 }

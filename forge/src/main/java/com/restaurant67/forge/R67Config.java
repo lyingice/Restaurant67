@@ -17,6 +17,7 @@ public final class R67Config {
     public static final ForgeConfigSpec.BooleanValue OWNER_IMMUNE;
     public static final ForgeConfigSpec.BooleanValue USE_TAG_WHITELIST;
     public static final ForgeConfigSpec.BooleanValue BARRIER_BREAKABLE_CREATIVE;
+    public static final ForgeConfigSpec.IntValue FALLING_BLOSSOM_CHANCE;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -46,9 +47,22 @@ public final class R67Config {
         BARRIER_BREAKABLE_CREATIVE = builder
                 .comment("创造模式玩家是否可以破坏领域结界方块。")
                 .define("barrierBreakableCreative", true);
+        FALLING_BLOSSOM_CHANCE = builder
+                .comment("落花之情每次减免必中的概率（%）。原作里它是「大幅削减」而非完全中和，"
+                        + "所以不再百分百免疫；0 = 完全失效，100 = 恢复成必免。")
+                .defineInRange("fallingBlossomChance", 65, 0, 100);
 
         builder.pop();
         SPEC = builder.build();
+    }
+
+    /** 落花之情的减免概率（0.0~1.0）；配置异常时兜底 0.65。 */
+    public static float fallingBlossomChance() {
+        try {
+            return Math.max(0, Math.min(100, FALLING_BLOSSOM_CHANCE.get())) / 100.0F;
+        } catch (RuntimeException e) {
+            return 0.65F;
+        }
     }
 
     private R67Config() {

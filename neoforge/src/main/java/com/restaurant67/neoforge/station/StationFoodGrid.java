@@ -84,13 +84,21 @@ public final class StationFoodGrid {
         return kind(cell) == Kind.FOOD ? foods[cell] : ItemStack.EMPTY;
     }
 
-    /** 渲染用显示堆：食物取本体，木碗显示原版木碗，其余为空。 */
+    /**
+     * 渲染用显示堆：只画食物本体，容器（空盘/蟒/草莓塔）改由实体渲染。
+     *
+     * <p>空盘过去是「悬浮木碗物品」，现在由 {@code StationPlateEntity} 摆实体模型。
+     */
     public ItemStack display(int cell) {
         return switch (kind(cell)) {
             case FOOD -> foods[cell];
-            case BOWL -> new ItemStack(Items.BOWL, 1);
             default -> ItemStack.EMPTY;
         };
+    }
+
+    /** 该格是否为空盘（食物被取走后）。 */
+    public boolean isPlate(int cell) {
+        return isValid(cell) && kinds[cell] == Kind.BOWL;
     }
 
     /** 九格渲染用显示堆。 */
