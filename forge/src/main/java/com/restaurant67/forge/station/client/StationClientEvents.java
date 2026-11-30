@@ -22,6 +22,8 @@ public final class StationClientEvents {
         event.registerLayerDefinition(FoodPlatformModel.LAYER_LOCATION, FoodPlatformModel::createBodyLayer);
         event.registerLayerDefinition(StationGoldenPythonModel.LAYER_LOCATION,
                 StationGoldenPythonModel::createBodyLayer);
+        event.registerLayerDefinition(StationStrawberryTowerModel.LAYER_LOCATION,
+                StationStrawberryTowerModel::createBodyLayer);
     }
 
     @SubscribeEvent
@@ -29,5 +31,7 @@ public final class StationClientEvents {
         event.registerEntityRenderer(StationRegistries.FOOD_PLATFORM.get(), FoodPlatformRenderer::new);
         event.registerEntityRenderer(StationRegistries.STATION_GOLDEN_PYTHON.get(),
                 StationGoldenPythonRenderer::new);
+        event.registerEntityRenderer(StationRegistries.STATION_STRAWBERRY_TOWER.get(),
+                StationStrawberryTowerRenderer::new);
     }
 }

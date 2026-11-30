@@ -10,8 +10,8 @@ import java.util.List;
 
 /**
  * toilet 模块自有网络通道（NeoForge CustomPacketPayload 实现，不改 R67Network）。
- * 服务端在展开/溃散/围观数变化后向该维度玩家广播快照；客户端仅接收缓存，
- * 后续用于结界覆层与围观计数 HUD（TODO 渲染美化）。
+ * 服务端在展开/溃散/结算后向该维度玩家广播领域快照；客户端仅接收缓存，
+ * 后续用于结界覆层与领域信息 HUD（TODO 渲染美化）。
  */
 public final class ToiletNetwork {
 
@@ -28,19 +28,19 @@ public final class ToiletNetwork {
                         ToiletDomainSyncPacket::handle);
     }
 
-    /** 向该维度所有玩家广播公厕领域快照。 */
+    /** 向该维度所有玩家广播无限手套领域快照。 */
     public static void syncDimension(ServerLevel level) {
         PacketDistributor.sendToPlayersInDimension(level, collect(level.getServer()));
     }
 
-    /** 汇总所有维度的活跃公厕领域。 */
+    /** 汇总所有维度的活跃领域。 */
     private static ToiletDomainSyncPacket collect(MinecraftServer server) {
         List<ToiletDomainSyncPacket.Entry> entries = new ArrayList<>();
         for (ServerLevel level : server.getAllLevels()) {
             for (ToiletDomainManager.ToiletDomainState state : ToiletDomainManager.get(level).activeDomains()) {
                 entries.add(new ToiletDomainSyncPacket.Entry(
                         state.dimension, state.cx, state.cy, state.cz,
-                        state.radius, state.open, state.spectatorCount, state.endTick));
+                        state.radius, state.open, state.kills, state.endTick));
             }
         }
         return new ToiletDomainSyncPacket(entries);

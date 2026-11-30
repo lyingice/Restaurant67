@@ -21,8 +21,9 @@ import java.util.UUID;
 
 /**
  * 奇异传送门实体（§E）：存在 5 秒，触碰的生物立即传送到目标坐标/维度。
- * 视觉完全由服务端粒子表现（PORTAL + END_ROD），实体本身不渲染模型、不存档。
- * 每个实体只会被同一传送门传送一次。
+ * 本体逻辑与传输全在服务端；视觉由 client/SorceryPortalRenderer 画成一面临空立起的
+ * 圆形橙色传送门（旋涡贴图 + 金属门框），这里只补橙色余烬粒子（FLAME + END_ROD）
+ * 强化「门在流动」的观感。实体不存档，每个实体只会被同一传送门传送一次。
  */
 public class SorceryPortalEntity extends Entity {
 
@@ -74,10 +75,10 @@ public class SorceryPortalEntity extends Entity {
             close(level);
             return;
         }
-        // 粒子视觉：传送门粒子 + 少量末地烛
+        // 橙色余烬粒子：贴着圆形门面上浮，配合渲染器的旋涡贴图（仅观感，不参与判定）
         if (age % 2 == 0) {
-            level.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 1.0D, this.getZ(),
-                    16, 0.35D, 0.9D, 0.35D, 0.05D);
+            level.sendParticles(ParticleTypes.FLAME, this.getX(), this.getY() + 1.0D, this.getZ(),
+                    16, 0.45D, 0.9D, 0.45D, 0.01D);
         }
         if (age % 10 == 0) {
             level.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + 1.0D, this.getZ(),
@@ -114,8 +115,8 @@ public class SorceryPortalEntity extends Entity {
                 entity.setPos(targetX, targetY, targetZ);
             }
         }
-        dest.sendParticles(ParticleTypes.PORTAL, targetX, targetY + 1.0D, targetZ,
-                24, 0.4D, 0.9D, 0.4D, 0.05D);
+        dest.sendParticles(ParticleTypes.FLAME, targetX, targetY + 1.0D, targetZ,
+                24, 0.4D, 0.9D, 0.4D, 0.02D);
         level.playSound(null, this.getX(), this.getY(), this.getZ(),
                 R67Sounds.DOMAIN_CLOSE.get(), SoundSource.PLAYERS, 0.5F, 1.5F);
     }

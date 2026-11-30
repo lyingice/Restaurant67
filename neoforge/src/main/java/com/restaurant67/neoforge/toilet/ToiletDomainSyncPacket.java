@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 服务器 -> 客户端：全部活跃公厕领域快照。
+ * 服务器 -> 客户端：全部活跃无限手套领域快照。
  * 客户端收到后整体替换 {@link ClientToiletCache}（渲染美化 TODO）。
  */
 public final class ToiletDomainSyncPacket implements CustomPacketPayload {
@@ -55,7 +55,7 @@ public final class ToiletDomainSyncPacket implements CustomPacketPayload {
             buf.writeDouble(entry.cz());
             buf.writeVarInt(entry.radius());
             buf.writeBoolean(entry.open());
-            buf.writeVarInt(entry.spectators());
+            buf.writeVarInt(entry.kills());
             buf.writeLong(entry.endTick());
         }
     }
@@ -63,7 +63,7 @@ public final class ToiletDomainSyncPacket implements CustomPacketPayload {
     public static ToiletDomainSyncPacket decode(RegistryFriendlyByteBuf buf) {
         int size = buf.readVarInt();
         if (size < 0 || size > MAX_DOMAINS) {
-            throw new DecoderException("非法的公厕领域同步条目数量: " + size);
+            throw new DecoderException("非法的无限手套领域同步条目数量: " + size);
         }
         List<Entry> entries = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
@@ -85,8 +85,8 @@ public final class ToiletDomainSyncPacket implements CustomPacketPayload {
         }
     }
 
-    /** 单个公厕领域快照：圆心、维度、半径、开闭、围观计数与结束时刻。 */
+    /** 单个领域快照：圆心、维度、半径、开闭、累计抹去数与结束时刻。 */
     public record Entry(String dimension, double cx, double cy, double cz,
-                        int radius, boolean open, int spectators, long endTick) {
+                        int radius, boolean open, int kills, long endTick) {
     }
 }

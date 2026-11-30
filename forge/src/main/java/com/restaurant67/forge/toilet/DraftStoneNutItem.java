@@ -15,16 +15,16 @@ import net.minecraft.world.level.Level;
 import java.util.List;
 
 /**
- * 扎啤石螺母领域展开道具（EXPANSION §F）。
+ * 无限手套（物品 id 仍为 draft_stone_nut，保持存档兼容）。
  *
- * <p>普通右键 = 封闭式公厕领域（注册 SealedRegions 结界球）；
- * 蹲下右键 = 开放式（半径×2、无结界）。展开瞬间对视野内/范围内目标施加必中术式：
- * 生成公厕实体并把被命中者硬控在马桶上（施加前查 SureHitNeutralizer）。
+ * <p>普通右键 = 展开封闭式领域（注册 SealedRegions 结界球）；蹲下右键 = 开放式（半径 ×2、无结界）。
+ * 领域已在场时普通右键 = 立即打响指（手动结算一次）。
+ *
+ * <p>每次发动（展开领域/打响指）前都先做一次「灭建国人脸识别」：
+ * 失败则本次术式完全不生效，并给手套追加一段锁定冷却；成功则照常发动并播报「欢迎回来，灭建国」。
+ * 概率/间隔/半径/时长/冷却全部走 {@link ToiletConfig}（不改 R67Config）。
  */
 public class DraftStoneNutItem extends Item {
-
-    /** 物品冷却（tick）：1200 = 60 秒。 */
-    public static final int COOLDOWN_TICKS = 1200;
 
     public DraftStoneNutItem(Properties properties) {
         super(properties);
@@ -45,22 +45,31 @@ public class DraftStoneNutItem extends Item {
                     Component.translatable("message.restaurant67.toilet.cooldown"), true);
             return InteractionResultHolder.fail(stack);
         }
-        // 全局（跨维度）唯一：每玩家至多一个公厕领域
-        if (ToiletDomainManager.hasActiveGlobal(serverPlayer.getServer(), serverPlayer.getUUID())) {
-            serverPlayer.displayClientMessage(
-                    Component.translatable("message.restaurant67.toilet.already_active"), true);
-            return InteractionResultHolder.fail(stack);
-        }
 
-        // 潜行右键 = 开放式（半径×2、无结界）；普通右键 = 封闭式
+        // 潜行右键 = 开放式（半径 ×2、无结界）；普通右键 = 封闭式 / 打响指
         boolean open = player.isShiftKeyDown();
-        if (!ToiletDomainManager.get(serverLevel).deploy(serverPlayer, serverLevel, open)) {
-            serverPlayer.displayClientMessage(
-                    Component.translatable("message.restaurant67.toilet.already_active"), true);
-            return InteractionResultHolder.fail(stack);
+        ToiletDomainManager.CastResult result =
+                ToiletDomainManager.get(serverLevel).cast(serverPlayer, serverLevel, open);
+        switch (result) {
+            case DEPLOYED:
+            case SNAPPED:
+                serverPlayer.getCooldowns().addCooldown(this, ToiletConfig.cooldownTicks());
+                return InteractionResultHolder.success(stack);
+            case NO_TARGET:
+                serverPlayer.displayClientMessage(
+                        Component.translatable("message.restaurant67.toilet.no_target"), true);
+                return InteractionResultHolder.success(stack);
+            case FACE_FAILED:
+                // 人脸识别未通过：本次术式不生效，并追加一段锁定冷却
+                serverPlayer.getCooldowns().addCooldown(this,
+                        ToiletConfig.faceRecognitionLockoutTicks());
+                return InteractionResultHolder.fail(stack);
+            case NOT_AVAILABLE:
+            default:
+                serverPlayer.displayClientMessage(
+                        Component.translatable("message.restaurant67.toilet.already_active"), true);
+                return InteractionResultHolder.fail(stack);
         }
-        serverPlayer.getCooldowns().addCooldown(this, COOLDOWN_TICKS);
-        return InteractionResultHolder.success(stack);
     }
 
     @Override

@@ -10,6 +10,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * 食物平台上的 3×3 食物格（需求 6/7/8/10）。
  *
@@ -34,7 +37,9 @@ public final class StationFoodGrid {
         BOWL,
         /** 黄金巨蟒（全部食物被取走后由木碗变来）。 */
         PYTHON,
-        /** 空（蟒被吃掉后）。 */
+        /** 草莓塔（与黄金巨蟒同批混出，吃了短暂免疫饿死判定）。 */
+        STRAWBERRY,
+        /** 空（蟒/塔被吃掉后）。 */
         EMPTY
     }
 
@@ -135,6 +140,31 @@ public final class StationFoodGrid {
         return -1;
     }
 
+    /** 该格是否为草莓塔。 */
+    public boolean isStrawberry(int cell) {
+        return isValid(cell) && kinds[cell] == Kind.STRAWBERRY;
+    }
+
+    /** 第一个草莓塔格；没有返回 -1。 */
+    public int firstStrawberry() {
+        for (int i = 0; i < CELLS; i++) {
+            if (kinds[i] == Kind.STRAWBERRY) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public int strawberryCount() {
+        int n = 0;
+        for (Kind k : kinds) {
+            if (k == Kind.STRAWBERRY) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     /** 所有食物都被取走（不再有 FOOD 格）。 */
     public boolean allFoodGone() {
         return foodCount() <= 0;
@@ -151,17 +181,28 @@ public final class StationFoodGrid {
         return taken;
     }
 
-    /** 把全部木碗变成黄金巨蟒，返回变化格数（需求 8）。 */
-    public int convertBowlsToPythons() {
-        int changed = 0;
+    /**
+     * 把全部木碗变成「最终形态」，返回变化格数（需求 8 + 草莓塔扩展）。
+     *
+     * <p>对应 MJ宇宙 原梗「第一层黄金巨蟒加草莓塔」：按比例混出黄金巨蟒与草莓塔。
+     * 只要有多于一个木碗，第一格必定是草莓塔，保证玩家至少能补给一次。
+     *
+     * @param strawberryChance 每个格子变成草莓塔的概率（第一格除外，必定草莓塔）
+     */
+    public int convertBowlsToUpgrades(RandomSource random, float strawberryChance) {
+        List<Integer> bowls = new ArrayList<>();
         for (int i = 0; i < CELLS; i++) {
             if (kinds[i] == Kind.BOWL) {
-                kinds[i] = Kind.PYTHON;
-                foods[i] = ItemStack.EMPTY;
-                changed++;
+                bowls.add(i);
             }
         }
-        return changed;
+        for (int idx = 0; idx < bowls.size(); idx++) {
+            int cell = bowls.get(idx);
+            boolean strawberry = idx == 0 || random.nextFloat() < strawberryChance;
+            kinds[cell] = strawberry ? Kind.STRAWBERRY : Kind.PYTHON;
+            foods[cell] = ItemStack.EMPTY;
+        }
+        return bowls.size();
     }
 
     /** 该格清空（蟒被吃掉，需求 10）。 */

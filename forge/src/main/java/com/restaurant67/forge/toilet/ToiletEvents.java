@@ -6,7 +6,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 /**
- * toilet 模块 GAME 总线事件：服务端每 tick 末尾驱动所有维度的公厕领域。
+ * toilet 模块 GAME 总线事件：服务端每 tick 末尾驱动所有维度的无限手套领域。
  * 注解自动订阅，lead 无需手动 register。
  */
 @Mod.EventBusSubscriber(modid = R67Constants.MOD_ID)

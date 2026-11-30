@@ -51,6 +51,19 @@ public final class StationRegistries {
                     .fireImmune()
                     .build("station_golden_python"));
 
+    /** 站台版草莓塔：与黄金巨蟒同批混出，吃了获得「草莓庇护」（短暂免疫饿死判定）。 */
+    public static final RegistryObject<EntityType<StationStrawberryTowerEntity>> STATION_STRAWBERRY_TOWER =
+            ENTITY_TYPES.register(
+                    "station_strawberry_tower",
+                    () -> EntityType.Builder.<StationStrawberryTowerEntity>of(
+                                    StationStrawberryTowerEntity::new, MobCategory.MISC)
+                            .sized(0.9F, 0.9F)
+                            .clientTrackingRange(8)
+                            .updateInterval(20)
+                            .noSave()
+                            .fireImmune()
+                            .build("station_strawberry_tower"));
+
     private StationRegistries() {
     }
 
@@ -58,7 +71,10 @@ public final class StationRegistries {
     public static void register(IEventBus modBus) {
         ITEMS.register(modBus);
         ENTITY_TYPES.register(modBus);
+        StationEffects.EFFECTS.register(modBus);
         // 模块自带配置（不改 R67Config）：SERVER 类型与共享 COMMON 配置互不冲突
-        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, StationConfig.SPEC);
+        // 显式命名，避免与 toilet 模块同为 SERVER 类型时抢占默认的 restaurant67-server.toml
+        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, StationConfig.SPEC,
+                "restaurant67-station-server.toml");
     }
 }

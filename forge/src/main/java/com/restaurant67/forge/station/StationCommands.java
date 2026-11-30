@@ -96,8 +96,10 @@ public final class StationCommands {
                         state.grid.takeFood(cell);
                         cell = state.grid.firstFood();
                     }
-                    int converted = state.grid.convertBowlsToPythons();
-                    player.displayClientMessage(Component.literal("已转换 " + converted + " 格黄金巨蟒（下个 tick 生成实体）"), false);
+                    int converted = state.grid.convertBowlsToUpgrades(
+                            player.serverLevel().random, StationConfig.strawberryChance());
+                    player.displayClientMessage(Component.literal(
+                            "已转换 " + converted + " 格最终形态（黄金巨蟒/草莓塔，下个 tick 生成实体）"), false);
                     return converted;
                 }))
                 // DEV：立即触发一次饥饿处决

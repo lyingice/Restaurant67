@@ -96,7 +96,8 @@ public final class StationCommands {
                         state.grid.takeFood(cell);
                         cell = state.grid.firstFood();
                     }
-                    int converted = state.grid.convertBowlsToPythons();
+                    int converted = state.grid.convertBowlsToUpgrades(
+                            player.serverLevel().random, StationConfig.strawberryChance());
                     player.displayClientMessage(Component.literal("已转换 " + converted + " 格黄金巨蟒（下个 tick 生成实体）"), false);
                     return converted;
                 }))

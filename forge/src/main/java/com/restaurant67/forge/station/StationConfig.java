@@ -20,12 +20,15 @@ public final class StationConfig {
     public static final int DEFAULT_DESCENT_INTERVAL_TICKS = 200;
     /** 默认饥饿致死时限（tick），3000 = 150 秒（大于一轮 12 层的 2400t，允许漏掉一轮）。 */
     public static final int DEFAULT_STARVE_TIMEOUT_TICKS = 3000;
+    /** 食物吃空后，每格变成草莓塔的百分比（第一格必定是草莓塔）。 */
+    public static final int DEFAULT_STRAWBERRY_CHANCE = 30;
 
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.IntValue DURATION_TICKS;
     public static final ForgeConfigSpec.IntValue COOLDOWN_TICKS;
     public static final ForgeConfigSpec.IntValue DESCENT_INTERVAL_TICKS;
     public static final ForgeConfigSpec.IntValue STARVE_TIMEOUT_TICKS;
+    public static final ForgeConfigSpec.IntValue STRAWBERRY_CHANCE;
     public static final ForgeConfigSpec.BooleanValue ENFORCE_FLOOR_PROTECTION;
     public static final ForgeConfigSpec.BooleanValue ENFORCE_FLOOR_RETURN;
     public static final ForgeConfigSpec.BooleanValue ENFORCE_STARVATION;
@@ -45,6 +48,9 @@ public final class StationConfig {
         DESCENT_INTERVAL_TICKS = builder
                 .comment("食物平台每隔多少 tick 下降一层。")
                 .defineInRange("descentIntervalTicks", DEFAULT_DESCENT_INTERVAL_TICKS, 20, 2400);
+        STRAWBERRY_CHANCE = builder
+                .comment("食物吃空后每格变成草莓塔的百分比（0-100）。第一格必定是草莓塔，其余按此概率。")
+                .defineInRange("strawberryChance", DEFAULT_STRAWBERRY_CHANCE, 0, 100);
         STARVE_TIMEOUT_TICKS = builder
                 .comment("站台上连续多少 tick 吃不到食物会被处决。")
                 .defineInRange("starveTimeoutTicks", DEFAULT_STARVE_TIMEOUT_TICKS, 200, 24000);
@@ -105,6 +111,15 @@ public final class StationConfig {
             return Math.max(200, STARVE_TIMEOUT_TICKS.get());
         } catch (RuntimeException e) {
             return DEFAULT_STARVE_TIMEOUT_TICKS;
+        }
+    }
+
+    /** 读草莓塔出现概率（0.0~1.0），配置异常时兜底 0.3。 */
+    public static float strawberryChance() {
+        try {
+            return Math.max(0, Math.min(100, STRAWBERRY_CHANCE.get())) / 100.0F;
+        } catch (RuntimeException e) {
+            return DEFAULT_STRAWBERRY_CHANCE / 100.0F;
         }
     }
 

@@ -30,7 +30,7 @@ public final class SorceryRegistry {
     public static final RegistryObject<EntityType<SorceryPortalEntity>> SORCERY_PORTAL =
             ENTITY_TYPES.register("sorcery_portal",
                     () -> EntityType.Builder.<SorceryPortalEntity>of(SorceryPortalEntity::new, MobCategory.MISC)
-                            .sized(1.0F, 2.0F)
+                            .sized(1.9F, 2.0F)
                             .clientTrackingRange(8)
                             .updateInterval(20)
                             .noSave()

@@ -322,33 +322,58 @@ public final class StationManager extends SavedData {
         return state.baseZ + 0.5D + StationTower.cellOffsetZ(cell);
     }
 
-    /** 按九格状态补齐/回收黄金巨蟒实体（读档、区块重载后自愈）。 */
+    /**
+     * 按九格状态补齐/回收最终形态实体（黄金巨蟒 / 草莓塔），读档与区块重载后自愈。
+     *
+     * <p>两者互斥且共用 pythonIds 记录（同一格只会是其中一种）。
+     */
     private void ensurePythons(ServerLevel station, StationState state) {
         double y = StationTower.platformY(state.platformFloor) + StationTower.PLATFORM_HEIGHT;
         for (int cell = 0; cell < StationFoodGrid.CELLS; cell++) {
-            boolean wantPython = state.grid.kind(cell) == StationFoodGrid.Kind.PYTHON;
+            StationFoodGrid.Kind kind = state.grid.kind(cell);
+            boolean wantPython = kind == StationFoodGrid.Kind.PYTHON;
+            boolean wantTower = kind == StationFoodGrid.Kind.STRAWBERRY;
             UUID id = state.pythonIds.get(cell);
             Entity existing = id == null ? null : station.getEntity(id);
-            boolean alive = existing instanceof StationGoldenPythonEntity && !existing.isRemoved();
-            if (wantPython && !alive) {
-                if (!station.hasChunkAt(new BlockPos((int) cellX(state, cell), (int) y, (int) cellZ(state, cell)))) {
-                    continue; // 区块未加载，等加载后再补
+            boolean alive = existing != null && !existing.isRemoved()
+                    && (wantPython ? existing instanceof StationGoldenPythonEntity
+                            : wantTower && existing instanceof StationStrawberryTowerEntity);
+            if ((wantPython || wantTower) && !alive) {
+                if (existing != null) {
+                    existing.discard();
+                    state.pythonIds.remove(cell);
                 }
-                StationGoldenPythonEntity python = StationRegistries.STATION_GOLDEN_PYTHON.get().create(station);
-                if (python == null) {
+                if (!station.hasChunkAt(new BlockPos((int) cellX(state, cell), (int) y, (int) cellZ(state, cell)))) {
                     continue;
                 }
-                python.setStationOwner(state.owner);
-                python.setCellIndex(cell);
-                python.moveTo(cellX(state, cell), y, cellZ(state, cell), 0.0F, 0.0F);
-                if (station.addFreshEntity(python)) {
-                    state.pythonIds.put(cell, python.getUUID());
+                Entity spawned;
+                if (wantPython) {
+                    StationGoldenPythonEntity python =
+                            StationRegistries.STATION_GOLDEN_PYTHON.get().create(station);
+                    if (python == null) {
+                        continue;
+                    }
+                    python.setStationOwner(state.owner);
+                    python.setCellIndex(cell);
+                    spawned = python;
+                } else {
+                    StationStrawberryTowerEntity tower =
+                            StationRegistries.STATION_STRAWBERRY_TOWER.get().create(station);
+                    if (tower == null) {
+                        continue;
+                    }
+                    tower.setStationOwner(state.owner);
+                    tower.setCellIndex(cell);
+                    spawned = tower;
                 }
-            } else if (!wantPython && alive) {
+                spawned.moveTo(cellX(state, cell), y, cellZ(state, cell), 0.0F, 0.0F);
+                if (station.addFreshEntity(spawned)) {
+                    state.pythonIds.put(cell, spawned.getUUID());
+                }
+            } else if (!wantPython && !wantTower && alive) {
                 existing.discard();
                 state.pythonIds.remove(cell);
-            } else if (wantPython && alive) {
-                // 平台移动后跟随
+            } else if ((wantPython || wantTower) && alive) {
                 if (Math.abs(existing.getY() - y) > 0.05D) {
                     existing.moveTo(cellX(state, cell), y, cellZ(state, cell), existing.getYRot(), existing.getXRot());
                     existing.setDeltaMovement(Vec3.ZERO);
@@ -373,7 +398,7 @@ public final class StationManager extends SavedData {
         if (!state.grid.allFoodGone()) {
             return;
         }
-        int converted = state.grid.convertBowlsToPythons();
+        int converted = state.grid.convertBowlsToUpgrades(station.random, StationConfig.strawberryChance());
         if (converted <= 0) {
             return;
         }
@@ -542,6 +567,12 @@ public final class StationManager extends SavedData {
             if (hungry < timeout) {
                 continue;
             }
+            // 草莓庇护：吃掉草莓塔后的免疫窗口，直接跳过本轮判定并重新计时
+            if (living.hasEffect(StationEffects.STRAWBERRY_GRACE)) {
+                record.lastFedTick = now;
+                record.warned = false;
+                continue;
+            }
             // 必中反制：被中和则本轮跳过，重新计时
             if (SureHitNeutralizer.isNeutralized(station, living)) {
                 record.lastFedTick = now;
@@ -563,6 +594,9 @@ public final class StationManager extends SavedData {
             forceKill(station, living);
         }
     }
+
+    /** 草莓庇护免疫时长（tick）：600 = 30 秒。 */
+    private static final int STRAWBERRY_GRACE_TICKS = 600;
 
     /** 强秒杀：复用 wang_pei（bypass 标签齐全）；若仍存活则 kill() 兜底。 */
     private static void forceKill(ServerLevel level, LivingEntity entity) {
@@ -762,6 +796,10 @@ public final class StationManager extends SavedData {
         if (pythonCell >= 0) {
             return eatGoldenPythonAt(player, state, pythonCell);
         }
+        int towerCell = state.grid.firstStrawberry();
+        if (towerCell >= 0) {
+            return eatStrawberryTowerAt(station, state, player, towerCell);
+        }
         player.displayClientMessage(Component.translatable("message.restaurant67.station.empty"), true);
         return false;
     }
@@ -826,6 +864,57 @@ public final class StationManager extends SavedData {
         }
         player.displayClientMessage(Component.translatable(
                 "message.restaurant67.station.python_eaten").withStyle(ChatFormatting.DARK_GREEN), true);
+        afterGridChanged(station, state);
+        setDirty();
+        return true;
+    }
+
+    /** 右键草莓塔实体：吃掉（由实体 interact 调用）。 */
+    public boolean eatStrawberryTower(ServerPlayer player, StationStrawberryTowerEntity tower) {
+        if (!(player.level() instanceof ServerLevel station)) {
+            return false;
+        }
+        StationState state = findStateFor(tower.getStationOwner());
+        if (state == null) {
+            return false;
+        }
+        return eatStrawberryTowerAt(station, state, player, tower.getCellIndex());
+    }
+
+    /**
+     * 吃掉该格草莓塔：获得「草莓庇护」——在 STRAWBERRY_GRACE_TICKS 内免疫站台饿死判定。
+     *
+     * <p>草莓塔是绝望时刻的续命道具，因此不做必中反制检查（自愿食用）。
+     */
+    private boolean eatStrawberryTowerAt(ServerLevel station, StationState state,
+                                         ServerPlayer player, int cell) {
+        Captured record = state.captured.get(player.getUUID());
+        if (record != null && record.floor != state.platformFloor) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.not_my_floor", state.platformFloor + 1), true);
+            return false;
+        }
+        if (!state.grid.isStrawberry(cell)) {
+            return false;
+        }
+        state.grid.clearCell(cell);
+        UUID towerId = state.pythonIds.remove(cell);
+        if (towerId != null) {
+            Entity tower = station.getEntity(towerId);
+            if (tower != null) {
+                tower.discard();
+            }
+        }
+        long now = station.getGameTime();
+        if (record != null) {
+            record.lastFedTick = now;
+            record.warned = false;
+        }
+        player.addEffect(new MobEffectInstance(StationEffects.STRAWBERRY_GRACE,
+                STRAWBERRY_GRACE_TICKS, 0, false, true, true));
+        player.displayClientMessage(Component.translatable(
+                "message.restaurant67.station.strawberry_eaten",
+                STRAWBERRY_GRACE_TICKS / 20), true);
         afterGridChanged(station, state);
         setDirty();
         return true;
