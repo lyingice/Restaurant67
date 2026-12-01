@@ -22,6 +22,16 @@ public final class StationConfig {
     public static final int DEFAULT_STARVE_TIMEOUT_TICKS = 3000;
     /** 食物吃空后，每格变成草莓塔的百分比（第一格必定是草莓塔）。 */
     public static final int DEFAULT_STRAWBERRY_CHANCE = 30;
+    /** 每层自动补充的原版生物数量（0 = 关闭）。 */
+    public static final int DEFAULT_NPC_PER_FLOOR = 2;
+    /** 每升降多少次给全体刷新楼层（0 = 不刷新）。 */
+    public static final int DEFAULT_FLOOR_REFRESH_EVERY = 2;
+    /** 蹲下右键召唤时最少/最多生成的蟒与塔数量。 */
+    public static final int DEFAULT_UPGRADE_MIN = 3;
+    public static final int DEFAULT_UPGRADE_MAX = 9;
+    /** 平台经过有普通实体的楼层时，被吃掉的蟒/塔数量范围。 */
+    public static final int DEFAULT_NPC_EAT_MIN = 1;
+    public static final int DEFAULT_NPC_EAT_MAX = 2;
 
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.IntValue DURATION_TICKS;
@@ -29,6 +39,12 @@ public final class StationConfig {
     public static final ForgeConfigSpec.IntValue DESCENT_INTERVAL_TICKS;
     public static final ForgeConfigSpec.IntValue STARVE_TIMEOUT_TICKS;
     public static final ForgeConfigSpec.IntValue STRAWBERRY_CHANCE;
+    public static final ForgeConfigSpec.IntValue NPC_PER_FLOOR;
+    public static final ForgeConfigSpec.IntValue FLOOR_REFRESH_EVERY;
+    public static final ForgeConfigSpec.IntValue UPGRADE_MIN;
+    public static final ForgeConfigSpec.IntValue UPGRADE_MAX;
+    public static final ForgeConfigSpec.IntValue NPC_EAT_MIN;
+    public static final ForgeConfigSpec.IntValue NPC_EAT_MAX;
     public static final ForgeConfigSpec.BooleanValue ENFORCE_FLOOR_PROTECTION;
     public static final ForgeConfigSpec.BooleanValue ENFORCE_FLOOR_RETURN;
     public static final ForgeConfigSpec.BooleanValue ENFORCE_STARVATION;
@@ -48,6 +64,24 @@ public final class StationConfig {
         DESCENT_INTERVAL_TICKS = builder
                 .comment("食物平台每隔多少 tick 下降一层。")
                 .defineInRange("descentIntervalTicks", DEFAULT_DESCENT_INTERVAL_TICKS, 20, 2400);
+        NPC_PER_FLOOR = builder
+                .comment("每层自动补充的原版生物数量（0 = 关闭）。用于保证站台每层都有人，不会空层。")
+                .defineInRange("npcPerFloor", DEFAULT_NPC_PER_FLOOR, 0, 8);
+        FLOOR_REFRESH_EVERY = builder
+                .comment("每升降多少次给全体被捕获者重新随机分配楼层（0 = 不刷新）。")
+                .defineInRange("floorRefreshEvery", DEFAULT_FLOOR_REFRESH_EVERY, 0, 64);
+        UPGRADE_MIN = builder
+                .comment("蹲下右键召唤蟒/塔时的最少数量。")
+                .defineInRange("upgradeCountMin", DEFAULT_UPGRADE_MIN, 1, 9);
+        UPGRADE_MAX = builder
+                .comment("蹲下右键召唤蟒/塔时的最多数量。")
+                .defineInRange("upgradeCountMax", DEFAULT_UPGRADE_MAX, 1, 9);
+        NPC_EAT_MIN = builder
+                .comment("平台经过有普通实体的楼层时，被吃掉的最少蟒/塔数量。")
+                .defineInRange("npcEatMin", DEFAULT_NPC_EAT_MIN, 0, 9);
+        NPC_EAT_MAX = builder
+                .comment("平台经过有普通实体的楼层时，被吃掉的最多蟒/塔数量。")
+                .defineInRange("npcEatMax", DEFAULT_NPC_EAT_MAX, 0, 9);
         STRAWBERRY_CHANCE = builder
                 .comment("食物吃空后每格变成草莓塔的百分比（0-100）。第一格必定是草莓塔，其余按此概率。")
                 .defineInRange("strawberryChance", DEFAULT_STRAWBERRY_CHANCE, 0, 100);
@@ -111,6 +145,58 @@ public final class StationConfig {
             return Math.max(200, STARVE_TIMEOUT_TICKS.get());
         } catch (RuntimeException e) {
             return DEFAULT_STARVE_TIMEOUT_TICKS;
+        }
+    }
+
+    /** 每层补充的原版生物数量。 */
+    public static int npcPerFloor() {
+        try {
+            return Math.max(0, NPC_PER_FLOOR.get());
+        } catch (RuntimeException e) {
+            return DEFAULT_NPC_PER_FLOOR;
+        }
+    }
+
+    /** 每升降多少次刷新楼层（0 = 不刷新）。 */
+    public static int floorRefreshEvery() {
+        try {
+            return Math.max(0, FLOOR_REFRESH_EVERY.get());
+        } catch (RuntimeException e) {
+            return DEFAULT_FLOOR_REFRESH_EVERY;
+        }
+    }
+
+    /** 召唤数量区间（min, max），保证 min <= max。 */
+    public static int upgradeCountMin() {
+        try {
+            return Math.max(1, Math.min(UPGRADE_MIN.get(), UPGRADE_MAX.get()));
+        } catch (RuntimeException e) {
+            return DEFAULT_UPGRADE_MIN;
+        }
+    }
+
+    public static int upgradeCountMax() {
+        try {
+            return Math.max(upgradeCountMin(), UPGRADE_MAX.get());
+        } catch (RuntimeException e) {
+            return DEFAULT_UPGRADE_MAX;
+        }
+    }
+
+    /** 普通实体每层吃掉的数量区间（min, max）。 */
+    public static int npcEatMin() {
+        try {
+            return Math.max(0, Math.min(NPC_EAT_MIN.get(), NPC_EAT_MAX.get()));
+        } catch (RuntimeException e) {
+            return DEFAULT_NPC_EAT_MIN;
+        }
+    }
+
+    public static int npcEatMax() {
+        try {
+            return Math.max(npcEatMin(), NPC_EAT_MAX.get());
+        } catch (RuntimeException e) {
+            return DEFAULT_NPC_EAT_MAX;
         }
     }
 

@@ -119,7 +119,14 @@ public class FoodPlatformEntity extends Entity {
         return this.entityData.get(DATA_CELLS[cell]);
     }
 
-    /** 玩家右键平台取食（需求 5：玩家手动取）。 */
+    /**
+     * 平台交互。
+     *
+     * <ul>
+     *   <li>普通右键：取走一份食物；</li>
+     *   <li>蹲下右键：食物被吃空（全是盘子）时，随机召唤黄金巨蟒 / 草莓塔。</li>
+     * </ul>
+     */
     @Override
     public InteractionResult interact(Player player, InteractionHand hand) {
         if (this.level().isClientSide) {
@@ -128,9 +135,11 @@ public class FoodPlatformEntity extends Entity {
         if (!(this.level() instanceof ServerLevel level) || !(player instanceof ServerPlayer serverPlayer)) {
             return InteractionResult.PASS;
         }
-        return StationManager.get(level).takeFood(serverPlayer, this.stationOwner)
-                ? InteractionResult.SUCCESS
-                : InteractionResult.PASS;
+        StationManager manager = StationManager.get(level);
+        boolean ok = player.isShiftKeyDown()
+                ? manager.summonUpgrades(serverPlayer, this.stationOwner)
+                : manager.takeFood(serverPlayer, this.stationOwner);
+        return ok ? InteractionResult.SUCCESS : InteractionResult.PASS;
     }
 
     @Override

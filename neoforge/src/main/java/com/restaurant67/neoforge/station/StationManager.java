@@ -24,6 +24,7 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
@@ -36,6 +37,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -198,6 +200,11 @@ public final class StationManager extends SavedData {
             captureEntity(station, state, entity, now);
         }
 
+        // 展开即给每一层铺满原版生物，避免出现空层（数量由 npcPerFloor 配置）
+        for (int floor = 0; floor < StationTower.FLOORS; floor++) {
+            ensureFloorNpcs(station, state, floor, now);
+        }
+
         // 顶层先送达一次：分配在顶层的生物立刻自动取食（需求 5）
         onFloorArrive(station, state, now);
 
@@ -310,6 +317,7 @@ public final class StationManager extends SavedData {
     private void refillGrid(ServerLevel station, StationState state) {
         state.grid.refill(station.random, FOOD_POOL);
         discardPythons(station, state);
+        state.warnedEmpty = false;
     }
 
     /** 某格食物格的 X 坐标。 */
@@ -406,22 +414,201 @@ public final class StationManager extends SavedData {
         state.pythonIds.clear();
     }
 
-    /** 检查「全部食物被取走」→ 木碗全变黄金巨蟒（需求 8）。 */
+    // ------------------------------------------------------------------
+    // 每层生物 / 楼层刷新 / 手动召唤
+    // ------------------------------------------------------------------
+
+    /** 每层可自动补充的原版生物池。 */
+    private static final EntityType<?>[] NPC_TYPES = {
+            EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.CREEPER,
+            EntityType.PIG, EntityType.COW, EntityType.SHEEP, EntityType.CHICKEN
+    };
+
+    /** 统计某层还活着的普通实体（非玩家）。 */
+    private int countLivingNpcs(ServerLevel station, StationState state, int floor) {
+        int alive = 0;
+        for (Captured record : state.captured.values()) {
+            if (record.isPlayer || record.floor != floor) {
+                continue;
+            }
+            Entity entity = station.getEntity(record.id);
+            if (entity instanceof LivingEntity living && living.isAlive()) {
+                alive++;
+            }
+        }
+        return alive;
+    }
+
+    /** 某层生物不足时补到配置数量，保证不会出现空层。 */
+    private void ensureFloorNpcs(ServerLevel station, StationState state, int floor, long now) {
+        int want = StationConfig.npcPerFloor();
+        if (want <= 0 || floor < 0) {
+            return;
+        }
+        int have = countLivingNpcs(station, state, floor);
+        for (int i = have; i < want; i++) {
+            spawnNpc(station, state, floor, now);
+        }
+    }
+
+    /** 在指定层环状走道上生成一只随机原版生物，并登记为被捕获者（参与取食与饥饿）。 */
+    private void spawnNpc(ServerLevel station, StationState state, int floor, long now) {
+        EntityType<?> type = NPC_TYPES[station.random.nextInt(NPC_TYPES.length)];
+        Entity entity = type.create(station);
+        if (entity == null) {
+            return;
+        }
+        double angle = station.random.nextDouble() * Math.PI * 2.0D;
+        double mid = (StationTower.HOLE_RADIUS + StationTower.OUTER_RADIUS) / 2.0D;
+        double x = state.baseX + 0.5D + mid * Math.cos(angle);
+        double z = state.baseZ + 0.5D + mid * Math.sin(angle);
+        double y = StationTower.standY(floor);
+        entity.moveTo(x, y, z, station.random.nextFloat() * 360.0F, 0.0F);
+        if (!station.addFreshEntity(entity)) {
+            return;
+        }
+        Captured record = new Captured(entity.getUUID(),
+                station.dimension().location().toString(),
+                x, y, z, entity.getYRot(), entity.getXRot(), floor, false);
+        record.lastFedTick = now;
+        state.captured.put(record.id, record);
+        setDirty();
+    }
+
+    /** 每 N 次升降：把所有被捕获者重新随机分配楼层并传送到新位置。 */
+    private void shuffleFloors(ServerLevel station, StationState state) {
+        List<UUID> ids = new ArrayList<>(state.captured.keySet());
+        if (ids.isEmpty()) {
+            return;
+        }
+        Collections.shuffle(ids, new java.util.Random(station.random.nextLong()));
+        for (int i = 0; i < ids.size(); i++) {
+            Captured record = state.captured.get(ids.get(i));
+            if (record == null) {
+                continue;
+            }
+            int floor = i % StationTower.FLOORS;
+            record.floor = floor;
+            Entity entity = station.getEntity(record.id);
+            if (entity == null || !entity.isAlive()) {
+                continue;
+            }
+            double[] pos = standingPos(state, floor, record.id);
+            if (entity instanceof ServerPlayer player) {
+                player.teleportTo(station, pos[0], pos[1], pos[2], player.getYRot(), player.getXRot());
+                player.displayClientMessage(Component.translatable(
+                        "message.restaurant67.station.reshuffled", floor + 1), true);
+            } else {
+                entity.setPos(pos[0], pos[1], pos[2]);
+                entity.setDeltaMovement(Vec3.ZERO);
+            }
+        }
+        broadcastStation(station, state,
+                Component.translatable("message.restaurant67.station.floors_shuffled"));
+        setDirty();
+    }
+
+    /** 移除指定数量的蟒/塔（优先蟒），返回实际移除数。 */
+    private int consumeUpgrades(ServerLevel station, StationState state, int count) {
+        int removed = 0;
+        for (int i = 0; i < count; i++) {
+            int cell = state.grid.firstPython();
+            if (cell < 0) {
+                cell = state.grid.firstStrawberry();
+            }
+            if (cell < 0) {
+                break;
+            }
+            state.grid.clearCell(cell);
+            UUID id = state.pythonIds.remove(cell);
+            if (id != null) {
+                Entity entity = station.getEntity(id);
+                if (entity != null) {
+                    entity.discard();
+                }
+            }
+            removed++;
+        }
+        if (removed > 0) {
+            FoodPlatformEntity platform = platformEntity(station, state);
+            if (platform != null) {
+                syncPlatformData(platform, state);
+            }
+            setDirty();
+        }
+        return removed;
+    }
+
+    /**
+     * 蹲下右键平台：食物已被吃空（全是盘子）时，随机召唤 N 个黄金巨蟒 / 草莓塔。
+     *
+     * <p>替代「自动变出蟒」的新入口：数量与蟒/塔比例都随机，配合普通实体每层吃掉 1~2 个，
+     * 保证站台上一定有人饿肚子。
+     */
+    public boolean summonUpgrades(ServerPlayer player, UUID stationOwner) {
+        StationState state = findStateFor(stationOwner);
+        if (state == null || !(player.level() instanceof ServerLevel station)) {
+            return false;
+        }
+        Captured record = state.captured.get(player.getUUID());
+        boolean isOwner = state.owner.equals(player.getUUID());
+        if (record == null && !isOwner) {
+            return false;
+        }
+        if (record != null && record.floor != state.platformFloor) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.not_my_floor", state.platformFloor + 1), true);
+            return false;
+        }
+        if (!state.grid.allFoodGone()) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.summon_has_food"), true);
+            return false;
+        }
+        if (state.grid.upgradeCount() > 0) {
+            player.displayClientMessage(Component.translatable(
+                    "message.restaurant67.station.summon_already"), true);
+            return false;
+        }
+        int min = StationConfig.upgradeCountMin();
+        int max = StationConfig.upgradeCountMax();
+        int count = min + station.random.nextInt(Math.max(1, max - min + 1));
+        count = Math.min(count, StationFoodGrid.CELLS);
+        List<Integer> cells = new ArrayList<>();
+        for (int i = 0; i < StationFoodGrid.CELLS; i++) {
+            cells.add(i);
+        }
+        Collections.shuffle(cells, new java.util.Random(station.random.nextLong()));
+        float towerChance = StationConfig.strawberryChance();
+        for (int i = 0; i < count; i++) {
+            int cell = cells.get(i);
+            boolean tower = station.random.nextFloat() < towerChance;
+            state.grid.setKind(cell, tower ? StationFoodGrid.Kind.STRAWBERRY : StationFoodGrid.Kind.PYTHON);
+        }
+        state.warnedEmpty = false;
+        afterGridChanged(station, state);
+        broadcastStation(station, state, Component.translatable(
+                "message.restaurant67.station.summoned", count));
+        return true;
+    }
+
+    /**
+     * 检查「全部食物被取走」。
+     *
+     * <p>不再自动变出黄金巨蟒/草莓塔——改由玩家蹲下 + 右键平台手动召唤（见 summonUpgrades），
+     * 这里只负责在第一次吃空时提示一次。
+     */
     private void checkAllFoodGone(ServerLevel station, StationState state) {
         if (!state.grid.allFoodGone()) {
+            state.warnedEmpty = false;
             return;
         }
-        int converted = state.grid.convertBowlsToUpgrades(station.random, StationConfig.strawberryChance());
-        if (converted <= 0) {
+        if (state.grid.upgradeCount() > 0 || state.warnedEmpty) {
             return;
         }
-        ensurePythons(station, state);
-        FoodPlatformEntity platform = platformEntity(station, state);
-        if (platform != null) {
-            syncPlatformData(platform, state);
-        }
-        broadcastStation(station, state, Component.translatable("message.restaurant67.station.pythons"));
-        setDirty();
+        state.warnedEmpty = true;
+        broadcastStation(station, state,
+                Component.translatable("message.restaurant67.station.summon_hint"));
     }
 
     /** 每格变化后统一收尾：转蟒判定 + 平台同步 + 脏标记。 */
@@ -481,6 +668,13 @@ public final class StationManager extends SavedData {
                     movePlatform(platform, state);
                     syncPlatformData(platform, state);
                 }
+                // 每升降 N 次：给所有人重新随机分配楼层
+                state.descents++;
+                int refreshEvery = StationConfig.floorRefreshEvery();
+                if (refreshEvery > 0 && state.descents >= refreshEvery) {
+                    state.descents = 0;
+                    shuffleFloors(station, state);
+                }
                 onFloorArrive(station, state, now);
                 changed = true;
             } else if (platform != null) {
@@ -523,6 +717,8 @@ public final class StationManager extends SavedData {
 
     /** 平台到达某层：非玩家实体自动取走一份食物（需求 5）。 */
     private void onFloorArrive(ServerLevel station, StationState state, long now) {
+        // 每层补原版生物：保证不会出现空层
+        ensureFloorNpcs(station, state, state.platformFloor, now);
         boolean took = false;
         if (StationConfig.autoFeedMobs()) {
             for (Captured record : state.captured.values()) {
@@ -542,6 +738,17 @@ public final class StationManager extends SavedData {
                 record.lastFedTick = now;
                 record.warned = false;
                 took = true;
+            }
+        }
+        // 该层有普通实体时，它们会吃掉 1~2 个蟒/塔，保证食物一定在减少
+        if (countLivingNpcs(station, state, state.platformFloor) > 0) {
+            int eatMin = StationConfig.npcEatMin();
+            int eatMax = StationConfig.npcEatMax();
+            if (eatMax > 0) {
+                int want = eatMin + station.random.nextInt(eatMax - eatMin + 1);
+                if (consumeUpgrades(station, state, want) > 0) {
+                    took = true;
+                }
             }
         }
         if (took) {
@@ -1220,6 +1427,10 @@ public final class StationManager extends SavedData {
         public final long endTick;
         public long nextDescentTick;
         public int platformFloor;
+    /** 已经下降过的层数（用于「每 N 次升降刷新楼层」）。 */
+    public int descents;
+    /** 是否已经播报过「食物吃完，可以蹲下右键召唤」的提示。 */
+    public boolean warnedEmpty;
         /** 3×3 九格食物状态。 */
         public final StationFoodGrid grid = new StationFoodGrid();
         public final Map<UUID, Captured> captured = new HashMap<>();

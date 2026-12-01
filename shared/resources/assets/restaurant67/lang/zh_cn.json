@@ -154,5 +154,11 @@
   "message.restaurant67.falling_blossom_blocked": "落花之情挡下了这一次必中",
   "message.restaurant67.falling_blossom_break": "落花之情没能弹开这一击",
   "entity.restaurant67.station_plate": "盘子",
-  "message.restaurant67.tyranny.need_behind": "进不去：要先站到领域内目标的背后 %s 格以内再右键"
+  "message.restaurant67.tyranny.need_behind": "进不去：要先站到领域内目标的背后 %s 格以内再右键",
+  "message.restaurant67.station.summon_hint": "食物已经被吃空了——蹲下 + 右键平台，能召唤出黄金巨蟒和草莓塔",
+  "message.restaurant67.station.summon_has_food": "还有食物没吃完，先把盘子清空再召唤",
+  "message.restaurant67.station.summon_already": "已经召唤过了，先把这一批吃掉",
+  "message.restaurant67.station.summoned": "召唤了 %s 个黄金巨蟒 / 草莓塔——接下来看谁吃不上",
+  "message.restaurant67.station.floors_shuffled": "站台换层：所有人重新分配楼层",
+  "message.restaurant67.station.reshuffled": "你被换到了第 %s 层"
 }

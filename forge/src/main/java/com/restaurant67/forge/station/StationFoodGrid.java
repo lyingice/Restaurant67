@@ -168,6 +168,11 @@ public final class StationFoodGrid {
         return -1;
     }
 
+    /** 蟒 + 塔的总数（「最终形态」格数）。 */
+    public int upgradeCount() {
+        return pythonCount() + strawberryCount();
+    }
+
     public int strawberryCount() {
         int n = 0;
         for (Kind k : kinds) {
