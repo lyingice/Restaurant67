@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
+import com.restaurant67.forge.DomainLocks;
 
 /**
  * GUI 选择的服务端执行器：所有动作只信任服务端校验后的数据。
@@ -145,6 +146,16 @@ public final class SorceryActionHandler {
         if (server != null && SorceryDomainManager.hasActiveGlobal(server, player.getUUID())) {
             player.displayClientMessage(
                     Component.translatable("message.restaurant67.sorcery.domain_active"), true);
+            return;
+        }
+        if (com.restaurant67.forge.station.StationManager.isPlayerInStation(player)) {
+            player.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.no_domain_in_station"), true);
+            return;
+        }
+        if (server != null && DomainLocks.hasAny(server, player.getUUID())) {
+            player.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.other_active"), true);
             return;
         }
         SorceryDomainManager.get(player.serverLevel()).deploy(player, open);

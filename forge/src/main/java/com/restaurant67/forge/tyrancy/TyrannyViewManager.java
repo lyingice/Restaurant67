@@ -76,7 +76,12 @@ public final class TyrannyViewManager {
             player.teleportTo(hostLevel, host.getX(), host.getY(), host.getZ(),
                     player.getYRot(), player.getXRot());
         }
-        player.setGameMode(GameType.SPECTATOR);
+        // 关键：不能用 SPECTATOR——旁观者模式下右键无法使用物品，
+        // 会导致玩家既回不去肠道、也退不出视角，彻底卡死。
+        // 改用冒险模式 + 无敌，既能自由右键退出，又不会干扰战斗。
+        player.setGameMode(GameType.ADVENTURE);
+        player.setInvulnerable(true);
+        state.invulnerableApplied = true;
         TyrannyNetwork.sendView(player, host.getId(), PERSPECTIVE_FIRST);
         player.displayClientMessage(
                 Component.translatable("message.restaurant67.tyranny.view_first"), true);
@@ -111,9 +116,11 @@ public final class TyrannyViewManager {
             return;
         }
         ServerLevel dest = levelByKey(player.getServer(), state.returnDim);
-        player.teleportTo(dest, state.returnX, state.returnY, state.returnZ,
-                player.getYRot(), player.getXRot());
-        player.setGameMode(state.originalGameType);
+        if (dest != null) {
+            player.teleportTo(dest, state.returnX, state.returnY, state.returnZ,
+                    player.getYRot(), player.getXRot());
+        }
+        restoreMode(player, state);
         state.phase = PHASE_INTESTINE;
         state.perspective = PERSPECTIVE_FIRST;
         TyrannyNetwork.sendView(player, -1, PERSPECTIVE_FIRST);
@@ -126,7 +133,7 @@ public final class TyrannyViewManager {
         ViewState state = STATES.remove(player.getUUID());
         IntestineManager.get(player.serverLevel()).exitBody(player);
         if (state != null) {
-            player.setGameMode(state.originalGameType);
+            restoreMode(player, state);
         }
         TyrannyNetwork.sendView(player, -1, PERSPECTIVE_FIRST);
     }
@@ -134,8 +141,8 @@ public final class TyrannyViewManager {
     /** 领域溃散：还原视角/GameType，若该 owner 在肠道则强制 exitBody。 */
     public static void onCollapse(MinecraftServer server, ServerPlayer owner) {
         ViewState state = STATES.remove(owner.getUUID());
-        if (state != null && state.phase == PHASE_VIEWING) {
-            owner.setGameMode(state.originalGameType);
+        if (state != null) {
+            restoreMode(owner, state);
         }
         TyrannyNetwork.sendView(owner, -1, PERSPECTIVE_FIRST);
         IntestineManager intestine = IntestineManager.get(server.overworld());
@@ -147,8 +154,17 @@ public final class TyrannyViewManager {
     /** 登出：还原 GameType（避免以旁观模式重登），清运行期态。 */
     public static void onLogout(ServerPlayer player) {
         ViewState state = STATES.remove(player.getUUID());
-        if (state != null && state.phase == PHASE_VIEWING) {
-            player.setGameMode(state.originalGameType);
+        if (state != null) {
+            restoreMode(player, state);
+        }
+    }
+
+    /** 还原游戏模式与无敌标记（进入视角时临时加的无敌必须清掉）。 */
+    private static void restoreMode(ServerPlayer player, ViewState state) {
+        player.setGameMode(state.originalGameType);
+        if (state.invulnerableApplied) {
+            player.setInvulnerable(false);
+            state.invulnerableApplied = false;
         }
     }
 
@@ -172,6 +188,8 @@ public final class TyrannyViewManager {
     public static final class ViewState {
         public int phase = PHASE_NONE;
         GameType originalGameType = GameType.SURVIVAL;
+        /** 进入视角时是否临时加了无敌（退出时必须还原）。 */
+        boolean invulnerableApplied;
         String returnDim;
         double returnX;
         double returnY;

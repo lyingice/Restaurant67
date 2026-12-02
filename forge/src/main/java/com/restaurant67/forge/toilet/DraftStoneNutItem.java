@@ -13,6 +13,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 
 import java.util.List;
+import net.minecraft.server.MinecraftServer;
 
 /**
  * 无限手套（物品 id 仍为 draft_stone_nut，保持存档兼容）。
@@ -43,6 +44,23 @@ public class DraftStoneNutItem extends Item {
         if (serverPlayer.getCooldowns().isOnCooldown(this)) {
             serverPlayer.displayClientMessage(
                     Component.translatable("message.restaurant67.toilet.cooldown"), true);
+            return InteractionResultHolder.fail(stack);
+        }
+
+        // 站台内禁止展开领域
+        if (com.restaurant67.forge.station.StationManager.isPlayerInStation(serverPlayer)) {
+            serverPlayer.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.no_domain_in_station"), true);
+            return InteractionResultHolder.fail(stack);
+        }
+
+        // 跨模块互斥：只在「即将展开新领域」时拦；已在打手势/打响指时不受影响
+        MinecraftServer server = serverPlayer.getServer();
+        if (server != null
+                && !com.restaurant67.forge.toilet.ToiletDomainManager.hasActiveGlobal(server, serverPlayer.getUUID())
+                && com.restaurant67.forge.DomainLocks.hasAny(server, serverPlayer.getUUID())) {
+            serverPlayer.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.other_active"), true);
             return InteractionResultHolder.fail(stack);
         }
 

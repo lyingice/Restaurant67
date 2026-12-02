@@ -24,6 +24,8 @@ public final class StationConfig {
     public static final int DEFAULT_STRAWBERRY_CHANCE = 30;
     /** 每层自动补充的原版生物数量（0 = 关闭）。 */
     public static final int DEFAULT_NPC_PER_FLOOR = 2;
+    /** 入场券拉人半径（格）：使用票时把范围内玩家与实体全部拉进站台。 */
+    public static final int DEFAULT_CAPTURE_RADIUS = 48;
     /** 每升降多少次给全体刷新楼层（0 = 不刷新）。 */
     public static final int DEFAULT_FLOOR_REFRESH_EVERY = 2;
     /** 蹲下右键召唤时最少/最多生成的蟒与塔数量。 */
@@ -40,6 +42,7 @@ public final class StationConfig {
     public static final ForgeConfigSpec.IntValue STARVE_TIMEOUT_TICKS;
     public static final ForgeConfigSpec.IntValue STRAWBERRY_CHANCE;
     public static final ForgeConfigSpec.IntValue NPC_PER_FLOOR;
+    public static final ForgeConfigSpec.IntValue CAPTURE_RADIUS;
     public static final ForgeConfigSpec.IntValue FLOOR_REFRESH_EVERY;
     public static final ForgeConfigSpec.IntValue UPGRADE_MIN;
     public static final ForgeConfigSpec.IntValue UPGRADE_MAX;
@@ -64,6 +67,9 @@ public final class StationConfig {
         DESCENT_INTERVAL_TICKS = builder
                 .comment("食物平台每隔多少 tick 下降一层。")
                 .defineInRange("descentIntervalTicks", DEFAULT_DESCENT_INTERVAL_TICKS, 20, 2400);
+        CAPTURE_RADIUS = builder
+                .comment("入场券拉人半径（格）。使用站台票时，这个范围内的玩家与实体都会被拉进站台。")
+                .defineInRange("captureRadius", DEFAULT_CAPTURE_RADIUS, 8, 128);
         NPC_PER_FLOOR = builder
                 .comment("每层自动补充的原版生物数量（0 = 关闭）。用于保证站台每层都有人，不会空层。")
                 .defineInRange("npcPerFloor", DEFAULT_NPC_PER_FLOOR, 0, 8);
@@ -145,6 +151,15 @@ public final class StationConfig {
             return Math.max(200, STARVE_TIMEOUT_TICKS.get());
         } catch (RuntimeException e) {
             return DEFAULT_STARVE_TIMEOUT_TICKS;
+        }
+    }
+
+    /** 入场券拉人半径。 */
+    public static double captureRadius() {
+        try {
+            return Math.max(8, CAPTURE_RADIUS.get());
+        } catch (RuntimeException e) {
+            return DEFAULT_CAPTURE_RADIUS;
         }
     }
 

@@ -136,6 +136,16 @@ public final class StationManager extends SavedData {
     }
 
     /** 跨维度判定 owner 是否已有活跃站台。 */
+    /**
+     * 玩家当前是否身处站台维度。
+     *
+     * <p>站台内禁止展开任何领域（防止把必中叠进站台里）。
+     */
+    public static boolean isPlayerInStation(ServerPlayer player) {
+        return player != null && player.level() instanceof ServerLevel level
+                && level.dimension().equals(STATION_DIM);
+    }
+
     public static boolean hasActiveGlobal(MinecraftServer server, UUID owner) {
         return get(server).hasActive(owner);
     }
@@ -179,8 +189,9 @@ public final class StationManager extends SavedData {
         spawnPlatform(station, state);
 
         // 捕获展开处附近实体：必中捕获前先查 SureHitNeutralizer
-        AABB area = new AABB(state.ox - CAPTURE_RADIUS, state.oy - CAPTURE_RADIUS, state.oz - CAPTURE_RADIUS,
-                state.ox + CAPTURE_RADIUS, state.oy + CAPTURE_RADIUS, state.oz + CAPTURE_RADIUS);
+        double captureRadius = StationConfig.captureRadius();
+        AABB area = new AABB(state.ox - captureRadius, state.oy - captureRadius, state.oz - captureRadius,
+                state.ox + captureRadius, state.oy + captureRadius, state.oz + captureRadius);
         for (LivingEntity entity : origin.getEntitiesOfClass(LivingEntity.class, area)) {
             if (entity.isDeadOrDying() || entity.isSpectator()) {
                 continue;
@@ -188,7 +199,7 @@ public final class StationManager extends SavedData {
             double dx = entity.getX() - state.ox;
             double dy = entity.getY() - state.oy;
             double dz = entity.getZ() - state.oz;
-            if (dx * dx + dy * dy + dz * dz > (double) CAPTURE_RADIUS * CAPTURE_RADIUS) {
+            if (dx * dx + dy * dy + dz * dz > captureRadius * captureRadius) {
                 continue;
             }
             // 必中反制：简易领域/落花之情可中和本次捕获
@@ -206,11 +217,8 @@ public final class StationManager extends SavedData {
         // 顶层先送达一次：分配在顶层的生物立刻自动取食（需求 5）
         onFloorArrive(station, state, now);
 
-        // 捕获传送完成后再建立标记结界与封闭球，避免拦截自身传送
-        StationTower.buildMarker(origin, state.ox, state.oy, state.oz);
-        SealedRegions.addSphere(origin, state.owner, "station",
-                state.ox, state.oy + StationTower.MARKER_HEIGHT / 2.0D, state.oz, CAPTURE_RADIUS,
-                state.startTick, state.endTick);
+        // 入场券模式：站台不再算「领域展开」，因此不注册封闭球、也不在主世界留结界标记。
+        // 站台内的约束由楼层规则（StationEvents / enforceFloors）负责。
 
         active.put(state.owner, state);
         setDirty();

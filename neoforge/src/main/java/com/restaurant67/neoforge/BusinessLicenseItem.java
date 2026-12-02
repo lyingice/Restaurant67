@@ -60,6 +60,20 @@ public class BusinessLicenseItem extends Item {
             return InteractionResultHolder.fail(stack);
         }
 
+        // 站台内禁止展开领域
+        if (com.restaurant67.neoforge.station.StationManager.isPlayerInStation(serverPlayer)) {
+            serverPlayer.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.no_domain_in_station"), true);
+            return InteractionResultHolder.fail(stack);
+        }
+
+        // 跨模块互斥：已经有别的领域展开时不允许再叠一个
+        if (DomainLocks.hasAny(server, ownerId)) {
+            serverPlayer.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.other_active"), true);
+            return InteractionResultHolder.fail(stack);
+        }
+
         // 潜行右键 = 开放式领域（范围×2、无结界）；普通右键 = 封闭领域
         boolean open = player.isShiftKeyDown();
 

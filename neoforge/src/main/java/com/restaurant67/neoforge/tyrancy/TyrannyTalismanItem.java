@@ -16,6 +16,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.level.Level;
 
 import java.util.List;
+import com.restaurant67.neoforge.DomainLocks;
 
 /**
  * 横行霸道领域展开道具（EXPANSION §B）。
@@ -115,6 +116,16 @@ public class TyrannyTalismanItem extends Item {
         }
 
         // (3) 无领域：展开（蹲下=开放式，普通=封闭式）
+        if (com.restaurant67.neoforge.station.StationManager.isPlayerInStation(serverPlayer)) {
+            serverPlayer.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.no_domain_in_station"), true);
+            return InteractionResultHolder.fail(stack);
+        }
+        if (DomainLocks.hasAny(serverPlayer.getServer(), serverPlayer.getUUID())) {
+            serverPlayer.displayClientMessage(
+                    Component.translatable("message.restaurant67.domain.other_active"), true);
+            return InteractionResultHolder.fail(stack);
+        }
         if (domains.deploy(serverPlayer, sneaking)) {
             return InteractionResultHolder.success(stack);
         }
