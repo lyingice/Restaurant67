@@ -165,5 +165,8 @@
   "message.restaurant67.domain.other_active": "你已经有别的领域在展开了，先收起再说",
   "tooltip.restaurant67.station_talisman.line1": "右键使用：把附近的人全部拉进饥饿站台",
   "tooltip.restaurant67.station_talisman.line2": "站台内禁止展开任何领域；抢不到饭吃就会饿死",
-  "message.restaurant67.domain.no_domain_in_station": "站台里不能展开领域——先想办法活着出去"
+  "message.restaurant67.domain.no_domain_in_station": "站台里不能展开领域——先想办法活着出去",
+  "message.restaurant67.clash.hud": "领域完整度 %s%%",
+  "message.restaurant67.clash.hud_suppressed": "领域完整度 %s%%（正被更强的领域压制）",
+  "message.restaurant67.clash.suppressed": "你的领域被压制，必中打不出去"
 }

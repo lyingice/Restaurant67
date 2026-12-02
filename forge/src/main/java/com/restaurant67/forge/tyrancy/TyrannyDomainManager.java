@@ -71,6 +71,25 @@ public final class TyrannyDomainManager extends SavedData {
                 TyrannyDomainManager::load, TyrannyDomainManager::new, DATA_NAME);
     }
 
+    /** 供 DomainClash 汇总：当前活跃领域 owner 快照。 */
+    public java.util.Set<UUID> activeOwners() {
+        return new java.util.HashSet<>(active.keySet());
+    }
+
+    /** 供 DomainClash：该 owner 领域的对抗快照（完整度 = 剩余时间比例）。 */
+    public com.restaurant67.forge.DomainClash.Snapshot snapshot(ServerLevel level, UUID owner) {
+        DomainState s = active.get(owner);
+        if (s == null) {
+            return null;
+        }
+        long now = level.getGameTime();
+        long start = s.endTick - DURATION_TICKS;
+        long total = Math.max(1L, s.endTick - start);
+        long left = Math.max(0L, s.endTick - now);
+        return new com.restaurant67.forge.DomainClash.Snapshot(
+                owner, s.ox, s.oy, s.oz, s.radius, (double) left / (double) total, s.open);
+    }
+
     public boolean hasActive(UUID owner) {
         return active.containsKey(owner);
     }
@@ -114,8 +133,9 @@ public final class TyrannyDomainManager extends SavedData {
                 owner.getX(), owner.getY(), owner.getZ(),
                 open, radius, now + DURATION_TICKS);
 
-        // 必中作用于自身：速度提升，施加前查 SureHitNeutralizer（自身可被反制则不加速）
-        if (!SureHitNeutralizer.isNeutralized(origin, owner)) {
+        // 必中作用于自身：速度提升，施加前查中和与领域对撞压制
+        if (!com.restaurant67.forge.DomainClash.isSuppressed(origin, owner.getUUID())
+                && !SureHitNeutralizer.isNeutralized(origin, owner)) {
             owner.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED,
                     (int) DURATION_TICKS, SPEED_AMPLIFIER, false, true));
             state.speedApplied = true;

@@ -165,5 +165,8 @@
   "message.restaurant67.domain.other_active": "You already have another domain active — close it first",
   "tooltip.restaurant67.station_talisman.line1": "Right-click: pull everyone nearby into the Hunger Station",
   "tooltip.restaurant67.station_talisman.line2": "No domains can be expanded inside; eat or starve",
-  "message.restaurant67.domain.no_domain_in_station": "No domains inside the station — survive first"
+  "message.restaurant67.domain.no_domain_in_station": "No domains inside the station — survive first",
+  "message.restaurant67.clash.hud": "Domain integrity %s%%",
+  "message.restaurant67.clash.hud_suppressed": "Domain integrity %s%% (suppressed by a stronger domain)",
+  "message.restaurant67.clash.suppressed": "Your domain is suppressed — sure-hit cannot land"
 }

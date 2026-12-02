@@ -73,6 +73,25 @@ public final class ToiletDomainManager extends SavedData {
                 ToiletDomainManager::load, ToiletDomainManager::new, DATA_NAME);
     }
 
+    /** 供 DomainClash 汇总：当前活跃领域 owner 快照。 */
+    public java.util.Set<UUID> activeOwners() {
+        return new java.util.HashSet<>(active.keySet());
+    }
+
+    /** 供 DomainClash：该 owner 领域的对抗快照（完整度 = 剩余时间比例）。 */
+    public com.restaurant67.forge.DomainClash.Snapshot snapshot(ServerLevel level, UUID owner) {
+        ToiletDomainState s = active.get(owner);
+        if (s == null) {
+            return null;
+        }
+        long now = level.getGameTime();
+        long start = s.startTick;
+        long total = Math.max(1L, s.endTick - start);
+        long left = Math.max(0L, s.endTick - now);
+        return new com.restaurant67.forge.DomainClash.Snapshot(
+                owner, s.cx, s.cy, s.cz, s.radius, (double) left / (double) total, s.open);
+    }
+
     public boolean hasActive(UUID owner) {
         return active.containsKey(owner);
     }
@@ -274,6 +293,16 @@ public final class ToiletDomainManager extends SavedData {
      * @return 本次被抹去的目标数量
      */
     private int snapSettle(ServerLevel level, ToiletDomainState state) {
+        // 领域对撞：被更强的领域压制时，本次响指打不出去
+        if (com.restaurant67.forge.DomainClash.isSuppressed(level, state.owner)) {
+            ServerPlayer owner = level.getServer() == null ? null
+                    : level.getServer().getPlayerList().getPlayer(state.owner);
+            if (owner != null) {
+                owner.displayClientMessage(
+                        Component.translatable("message.restaurant67.clash.suppressed"), true);
+            }
+            return 0;
+        }
         List<LivingEntity> targets = collectTargets(level, state);
         if (targets.isEmpty()) {
             return 0;

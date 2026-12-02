@@ -61,6 +61,25 @@ public final class SorceryDomainManager extends SavedData {
     }
 
     /** 跨维度全局活跃判定（每玩家至多一个奇异领域）。 */
+    /** 供 DomainClash 汇总：当前活跃领域 owner 快照。 */
+    public java.util.Set<UUID> activeOwners() {
+        return new java.util.HashSet<>(active.keySet());
+    }
+
+    /** 供 DomainClash：该 owner 领域的对抗快照（完整度 = 剩余时间比例）。 */
+    public com.restaurant67.neoforge.DomainClash.Snapshot snapshot(ServerLevel level, UUID owner) {
+        SorceryDomainState s = active.get(owner);
+        if (s == null) {
+            return null;
+        }
+        long now = level.getGameTime();
+        long start = s.startTick;
+        long total = Math.max(1L, s.endTick - start);
+        long left = Math.max(0L, s.endTick - now);
+        return new com.restaurant67.neoforge.DomainClash.Snapshot(
+                owner, s.cx, s.cy, s.cz, s.radius, (double) left / (double) total, s.open);
+    }
+
     public static boolean hasActiveGlobal(MinecraftServer server, UUID owner) {
         for (ServerLevel level : server.getAllLevels()) {
             if (get(level).active.containsKey(owner)) {
@@ -132,6 +151,10 @@ public final class SorceryDomainManager extends SavedData {
 
     /** 必中脉冲：球内除持有者外的生物，先查 SureHitNeutralizer 再施加反胃+饥饿。 */
     private void pulse(ServerLevel level, SorceryDomainState state, int duration, int amplifier) {
+        // 领域对撞：被更强的领域压制时，必中脉冲打不出去
+        if (com.restaurant67.neoforge.DomainClash.isSuppressed(level, state.owner)) {
+            return;
+        }
         // 领域持有者（用于腹泻/空腹的反馈文案）；离线时为 null
         ServerPlayer owner = level.getServer() == null
                 ? null : level.getServer().getPlayerList().getPlayer(state.owner);

@@ -237,6 +237,25 @@ public class DomainManager extends SavedData {
                 DATA_NAME);
     }
 
+    /** 供 DomainClash 汇总：当前活跃领域 owner 快照。 */
+    public java.util.Set<UUID> activeOwners() {
+        return new java.util.HashSet<>(active.keySet());
+    }
+
+    /** 供 DomainClash：该 owner 领域的对抗快照（完整度 = 剩余时间比例）。 */
+    public com.restaurant67.neoforge.DomainClash.Snapshot snapshot(ServerLevel level, UUID owner) {
+        DomainState s = active.get(owner);
+        if (s == null) {
+            return null;
+        }
+        long now = level.getGameTime();
+        long start = s.startTick;
+        long total = Math.max(1L, s.endTick - start);
+        long left = Math.max(0L, s.endTick - now);
+        return new com.restaurant67.neoforge.DomainClash.Snapshot(
+                owner, s.cx, s.cy, s.cz, s.radius, (double) left / (double) total, s.open);
+    }
+
     public boolean hasActive(UUID owner) {
         return active.containsKey(owner);
     }
@@ -1268,6 +1287,10 @@ public class DomainManager extends SavedData {
 
     /** 服务端每 tick 末尾统一驱动所有维度。 */
     public static void tickAll(MinecraftServer server) {
+        // 每 20 tick 把自己的领域完整度推到行动栏
+        if (server != null && server.getTickCount() % 20 == 0) {
+            DomainClash.pushHud(server);
+        }
         if (!server.isRunning()) {
             return;
         }
