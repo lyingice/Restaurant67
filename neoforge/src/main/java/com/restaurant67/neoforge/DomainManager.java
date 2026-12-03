@@ -1275,25 +1275,28 @@ public class DomainManager extends SavedData {
     }
 
     /**
-     * 领域规则本身是否被中和。
-     *
-     * <p>餐厅里的「禁止动武」和进食判定一样是必中效果，因此简易领域（圆内全额中和）与
-     * 落花之情（概率减免）都能让这条规则失效——放开攻击的一方可以动手，
-     * 同时他自己也不再享受「不得被打」的保护。
-     */
-    /**
      * 该实体所处的 67餐厅 领域，是否在领域对撞中被压制或对等抵消。
      *
      * <p>是的话，这个领域的「禁止动武」规则失效——对应「术式互相抵消」。
+     *
+     * <p>注意：攻击者可能为 null（环境伤害、坠落、火焰等无来源伤害），
+     * 所以必须先判 null 再碰 level()。
      */
     private static boolean ruleOverriddenByClash(Entity entity) {
-        if (!(entity.level() instanceof ServerLevel level) || entity == null) {
+        if (entity == null || !(entity.level() instanceof ServerLevel level)) {
             return false;
         }
         UUID owner = domainOwnerAt(level, entity.getX(), entity.getY(), entity.getZ());
         return owner != null && !DomainClash.isSureHitActive(level, owner);
     }
 
+    /**
+     * 领域规则本身是否被中和。
+     *
+     * <p>餐厅里的「禁止动武」和进食判定一样是必中效果，因此简易领域（圆内全额中和）与
+     * 落花之情（概率减免）都能让这条规则失效——放开攻击的一方可以动手，
+     * 同时他自己也不再享受「不得被打」的保护。
+     */
     private static boolean ruleNeutralized(Entity entity) {
         if (!(entity instanceof LivingEntity living) || !(living.level() instanceof ServerLevel level)) {
             return false;

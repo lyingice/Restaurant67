@@ -1,4 +1,4 @@
-# Restaurant67 1.2.1
+# Restaurant67 1.2.2
 
 MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩法。
 双加载器：**Forge 1.20.1**（JDK 17） / **NeoForge 1.21.1**（JDK 21）。
@@ -7,10 +7,16 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 
 | 加载器 | 文件 |
 |---|---|
-| Forge 1.20.1 | `restaurant67-forge-1.20.1-1.2.1.jar` |
-| NeoForge 1.21.1 | `restaurant67-neoforge-1.21.1-1.2.1.jar` |
+| Forge 1.20.1 | `restaurant67-forge-1.20.1-1.2.2.jar` |
+| NeoForge 1.21.1 | `restaurant67-neoforge-1.21.1-1.2.2.jar` |
 
 放进 `mods/` 即可，两个 jar 不要同时装。
+
+## 1.2.2 修复
+
+**崩溃修复（重要）**：NeoForge 上僵尸被环境伤害（火焰/坠落等无来源伤害）时会抛空指针并导致服务端崩溃。
+原因是「禁止动武」判定里先调用了 `entity.level()` 再判 `entity == null`，顺序反了。
+1.2.1 及更早版本的 NeoForge 端都可能触发，**请务必升级到 1.2.2**。
 
 ## 本版内容
 
@@ -61,8 +67,8 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 ./gradlew :forge:build :neoforge:build
 ```
 ```
-forge/build/libs/restaurant67-forge-1.20.1-1.2.1.jar
-neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.1.jar
+forge/build/libs/restaurant67-forge-1.20.1-1.2.2.jar
+neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.2.jar
 ```
 
 ## 许可
