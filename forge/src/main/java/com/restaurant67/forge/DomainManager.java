@@ -1244,20 +1244,44 @@ public class DomainManager extends SavedData {
         if (event.getSource().is(WANG_PEI) || isForceKilling(event.getEntity())) {
             return;
         }
+        // 领域规则「禁止动武」同样属于必中：任一方持有简易领域/落花之情时，规则对那一方失效
+        Entity attacker = event.getSource().getEntity();
+        if (ruleNeutralized(event.getEntity()) || ruleNeutralized(attacker)) {
+            return;
+        }
         if (isInsideActiveDomain(event.getEntity())) {
             event.setCanceled(true);
             return;
         }
-        Entity attacker = event.getSource().getEntity();
         if (attacker instanceof LivingEntity living && isInsideActiveDomain(living)) {
             event.setCanceled(true);
         }
+    }
+
+    /**
+     * 领域规则本身是否被中和。
+     *
+     * <p>餐厅里的「禁止动武」和进食判定一样是必中效果，因此简易领域（圆内全额中和）与
+     * 落花之情（概率减免）都能让这条规则失效——放开攻击的一方可以动手，
+     * 同时他自己也不再享受「不得被打」的保护。
+     */
+    private static boolean ruleNeutralized(Entity entity) {
+        if (!(entity instanceof LivingEntity living) || !(living.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        return SureHitNeutralizer.isNeutralized(level, living);
     }
 
     /** Fix C：伤害兜底：攻击者或受害者任一方在领域内都将伤害归零。 */
     @SubscribeEvent
     public static void onLivingHurt(LivingHurtEvent event) {
         if (event.getSource().is(WANG_PEI) || isForceKilling(event.getEntity())) {
+            return;
+        }
+        // PVP 场景：任一方中和了领域规则时，伤害照常结算（环境伤害仍然归零）
+        Entity hurtAttacker = event.getSource().getEntity();
+        if (hurtAttacker != null
+                && (ruleNeutralized(event.getEntity()) || ruleNeutralized(hurtAttacker))) {
             return;
         }
         if (isInsideActiveDomain(event.getEntity())) {
