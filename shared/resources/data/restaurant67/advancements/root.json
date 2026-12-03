@@ -1,0 +1,35 @@
+{
+  "display": {
+    "icon": {
+      "item": "restaurant67:business_license_67"
+    },
+    "title": {
+      "translate": "advancements.restaurant67.root.title"
+    },
+    "description": {
+      "translate": "advancements.restaurant67.root.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "background": "minecraft:textures/block/oak_planks.png"
+  },
+  "criteria": {
+    "has_item": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "restaurant67:business_license_67",
+              "restaurant67:station_talisman",
+              "restaurant67:draft_stone_nut",
+              "restaurant67:sorcery_spell",
+              "restaurant67:tyranny_talisman"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

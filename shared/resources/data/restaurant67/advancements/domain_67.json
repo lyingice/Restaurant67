@@ -1,0 +1,22 @@
+{
+  "display": {
+    "icon": {
+      "item": "restaurant67:business_license_67"
+    },
+    "title": {
+      "translate": "advancements.restaurant67.domain_67.title"
+    },
+    "description": {
+      "translate": "advancements.restaurant67.domain_67.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "manual": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "parent": "restaurant67:license"
+}

@@ -1,0 +1,22 @@
+{
+  "display": {
+    "icon": {
+      "item": "restaurant67:sorcery_spell"
+    },
+    "title": {
+      "translate": "advancements.restaurant67.sorcery_domain.title"
+    },
+    "description": {
+      "translate": "advancements.restaurant67.sorcery_domain.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "manual": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "parent": "restaurant67:sorcery"
+}

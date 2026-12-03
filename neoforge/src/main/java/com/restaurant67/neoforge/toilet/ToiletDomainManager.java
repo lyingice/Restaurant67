@@ -221,6 +221,7 @@ public final class ToiletDomainManager extends SavedData {
                 open ? "message.restaurant67.toilet.on_open" : "message.restaurant67.toilet.on"), true);
         level.playSound(null, state.cx, state.cy, state.cz,
                 R67Sounds.DOMAIN_OPEN.get(), SoundSource.PLAYERS, 0.8F, 0.8F);
+        com.restaurant67.neoforge.R67Advancements.award(owner, "zhapi_domain");
         ToiletNetwork.syncDimension(level);
         return true;
     }

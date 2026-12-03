@@ -105,6 +105,8 @@ public class TyrannyTalismanItem extends Item {
                 return InteractionResultHolder.fail(stack);
             }
             if (intestine.enterBody(serverPlayer, target)) {
+                // 成就：第一次钻进别人肠道
+                com.restaurant67.neoforge.R67Advancements.award(serverPlayer, "intestine");
                 // 成功后记录肠道返回坐标 = 玩家当前（肠道内）坐标，进入 INTESTINE 态
                 TyrannyViewManager.enterIntestine(serverPlayer);
             } else {

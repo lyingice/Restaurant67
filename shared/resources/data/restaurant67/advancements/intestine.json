@@ -1,0 +1,22 @@
+{
+  "display": {
+    "icon": {
+      "item": "restaurant67:tyranny_talisman"
+    },
+    "title": {
+      "translate": "advancements.restaurant67.intestine.title"
+    },
+    "description": {
+      "translate": "advancements.restaurant67.intestine.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "manual": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "parent": "restaurant67:antman"
+}

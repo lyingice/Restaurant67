@@ -2,6 +2,7 @@ package com.restaurant67.neoforge.station;
 
 import com.restaurant67.common.R67Constants;
 import com.restaurant67.neoforge.R67Chat;
+import com.restaurant67.neoforge.R67Advancements;
 import com.restaurant67.neoforge.R67Sounds;
 import com.restaurant67.neoforge.SealedRegions;
 import com.restaurant67.neoforge.SureHitNeutralizer;
@@ -244,6 +245,7 @@ public final class StationManager extends SavedData {
         double[] pos = standingPos(state, floor, entity.getUUID());
         boolean moved;
         if (entity instanceof ServerPlayer player) {
+            R67Advancements.award(player, "station_arrive");
             player.teleportTo(station, pos[0], pos[1], pos[2], entity.getYRot(), entity.getXRot());
             player.displayClientMessage(Component.translatable(
                     "message.restaurant67.station.assigned", floor + 1), true);
@@ -595,6 +597,7 @@ public final class StationManager extends SavedData {
         }
         state.warnedEmpty = false;
         afterGridChanged(station, state);
+        R67Advancements.award(player, "station_summon");
         broadcastStation(station, state, Component.translatable(
                 "message.restaurant67.station.summoned", count));
         return true;

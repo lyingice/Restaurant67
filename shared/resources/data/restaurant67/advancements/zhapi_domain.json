@@ -1,0 +1,22 @@
+{
+  "display": {
+    "icon": {
+      "item": "restaurant67:draft_stone_nut"
+    },
+    "title": {
+      "translate": "advancements.restaurant67.zhapi_domain.title"
+    },
+    "description": {
+      "translate": "advancements.restaurant67.zhapi_domain.description"
+    },
+    "frame": "goal",
+    "show_toast": true,
+    "announce_to_chat": true
+  },
+  "criteria": {
+    "manual": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "parent": "restaurant67:gauntlet"
+}

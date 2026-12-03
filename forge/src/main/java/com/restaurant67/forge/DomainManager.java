@@ -323,6 +323,8 @@ public class DomainManager extends SavedData {
         } else {
             controlEntities(level, state);
         }
+        // 成就：成功展开一次 67餐厅
+        R67Advancements.award(owner, "domain_67");
         // 方案D：领域展开后向该维度玩家同步全量领域列表（含新领域）
         R67Network.syncDimension(level);
         return true;

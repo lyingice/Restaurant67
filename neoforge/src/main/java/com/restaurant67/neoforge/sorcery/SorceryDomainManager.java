@@ -119,6 +119,7 @@ public final class SorceryDomainManager extends SavedData {
                 Component.translatable("message.restaurant67.sorcery.domain_on"), true);
         level.playSound(null, state.cx, state.cy, state.cz,
                 R67Sounds.DOMAIN_OPEN.get(), SoundSource.PLAYERS, 0.8F, 1.2F);
+        com.restaurant67.neoforge.R67Advancements.award(player, "sorcery_domain");
         return true;
     }
 
