@@ -1,7 +1,9 @@
 plugins {
     id 'eclipse'
     id 'idea'
-    id 'net.minecraftforge.gradle' version '[6.0.24,6.2)'
+    // 固定版本：范围写法会让 Gradle 每次配置阶段都去 maven.minecraftforge.net 拉 maven-metadata.xml，
+    // 在 org.gradle.daemon=false 的情况下等于每次启动都重新联网解析。
+    id 'net.minecraftforge.gradle' version '6.0.54'
 }
 
 version = mod_version

@@ -11,6 +11,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 
 /**
  * 加速消化系统（§E 必中术式）：喊话 + 反胃(nausea) + 饥饿(hunger)
@@ -79,6 +80,12 @@ public final class SorceryCaster {
                                    ServerPlayer caster, boolean showStack) {
         target.addEffect(new MobEffectInstance(MobEffects.CONFUSION, durationTicks, amplifier));
         target.addEffect(new MobEffectInstance(MobEffects.HUNGER, durationTicks, amplifier));
+        // 额外直接扣饥饿值：每次施加随机掉 1~4 点（生物没有饥饿值，只对玩家生效）
+        if (target instanceof Player player) {
+            net.minecraft.world.food.FoodData food = player.getFoodData();
+            int drop = 1 + player.getRandom().nextInt(4);
+            food.setFoodLevel(Math.max(0, food.getFoodLevel() - drop));
+        }
         if (!(target.level() instanceof ServerLevel level)) {
             return;
         }
