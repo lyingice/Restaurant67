@@ -32,9 +32,6 @@ public final class DomainLocks {
         if (com.restaurant67.forge.toilet.ToiletDomainManager.hasActiveGlobal(server, owner)) {
             return true;
         }
-        if (com.restaurant67.forge.sorcery.SorceryDomainManager.hasActiveGlobal(server, owner)) {
-            return true;
-        }
-        return com.restaurant67.forge.tyrancy.TyrannyDomainManager.get(server).hasActive(owner);
+        return com.restaurant67.forge.sorcery.SorceryDomainManager.hasActiveGlobal(server, owner);
     }
 }

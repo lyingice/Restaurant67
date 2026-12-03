@@ -76,18 +76,9 @@ public final class TyrannyDomainManager extends SavedData {
         return new java.util.HashSet<>(active.keySet());
     }
 
-    /** 供 DomainClash：该 owner 领域的对抗快照（完整度 = 剩余时间比例）。 */
+    /** 蚁人出击不算领域，不参与领域对撞：始终返回 null。 */
     public com.restaurant67.forge.DomainClash.Snapshot snapshot(ServerLevel level, UUID owner) {
-        DomainState s = active.get(owner);
-        if (s == null) {
-            return null;
-        }
-        long now = level.getGameTime();
-        long start = s.endTick - DURATION_TICKS;
-        long total = Math.max(1L, s.endTick - start);
-        long left = Math.max(0L, s.endTick - now);
-        return new com.restaurant67.forge.DomainClash.Snapshot(
-                owner, s.ox, s.oy, s.oz, s.radius, (double) left / (double) total, s.open);
+        return null;
     }
 
     public boolean hasActive(UUID owner) {
@@ -100,17 +91,8 @@ public final class TyrannyDomainManager extends SavedData {
      * <p>「进入体内」只对领域内的目标生效。
      */
     public boolean isInsideDomain(ServerPlayer owner, Entity target) {
-        DomainState state = active.get(owner.getUUID());
-        if (state == null || target.level() != owner.level()) {
-            return false;
-        }
-        if (!state.originDimension.equals(target.level().dimension().location().toString())) {
-            return false;
-        }
-        double dx = target.getX() - state.ox;
-        double dy = target.getY() - state.oy;
-        double dz = target.getZ() - state.oz;
-        return dx * dx + dy * dy + dz * dz <= (double) state.radius * state.radius;
+        // 蚁人不再是领域：没有范围限制，只要还处于蚁人状态、且目标在同一维度就能钻
+        return active.containsKey(owner.getUUID()) && target != null && target.level() == owner.level();
     }
 
     /**
@@ -128,10 +110,11 @@ public final class TyrannyDomainManager extends SavedData {
         long now = server.overworld().getGameTime();
         int radius = open ? CLOSED_RADIUS * 2 : CLOSED_RADIUS;
         // 展开只负责立领域；进入体内改由「站到目标背后 2 格内右键」手动触发
+        // 蚁人出击：不再是领域，没有持续时间限制（endTick 取极大值，只有手动取消/死亡/离线才结束）
         DomainState state = new DomainState(owner.getUUID(),
                 origin.dimension().location().toString(),
                 owner.getX(), owner.getY(), owner.getZ(),
-                open, radius, now + DURATION_TICKS);
+                open, radius, Long.MAX_VALUE);
 
         // 必中作用于自身：速度提升，施加前查中和与领域对撞压制
         if (!com.restaurant67.forge.DomainClash.isSuppressed(origin, owner.getUUID())
@@ -144,16 +127,12 @@ public final class TyrannyDomainManager extends SavedData {
                     Component.translatable("message.restaurant67.tyranny.neutralized"), true);
         }
 
-        // 封闭式注册结界球（lead 的 DomainProtectionEvents 已接线保护）
-        if (!open) {
-            SealedRegions.addSphere(origin, state.owner, "tyranny",
-                    state.ox, state.oy, state.oz, radius, now, state.endTick);
-        }
+        // 蚁人出击不算领域：不注册封闭球、不做结界限制
         active.put(state.owner, state);
         setDirty();
         origin.playSound(null, state.ox, state.oy, state.oz,
                 R67Sounds.DOMAIN_OPEN.get(), SoundSource.PLAYERS, 0.9F, 0.8F);
-        R67Chat.sayAsPlayer(origin, owner, "横行霸道！在我的领域里，我就是规矩。");
+        R67Chat.sayAsPlayer(origin, owner, "蚁人出击！");
         owner.displayClientMessage(Component.translatable(open
                 ? "message.restaurant67.tyranny.domain_open"
                 : "message.restaurant67.tyranny.domain_closed"), true);

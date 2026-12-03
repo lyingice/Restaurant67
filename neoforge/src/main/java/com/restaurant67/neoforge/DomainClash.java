@@ -69,14 +69,6 @@ public final class DomainClash {
                 out.add(s);
             }
         }
-        com.restaurant67.neoforge.tyrancy.TyrannyDomainManager tyranny =
-                com.restaurant67.neoforge.tyrancy.TyrannyDomainManager.get(level);
-        for (UUID owner : tyranny.activeOwners()) {
-            Snapshot s = tyranny.snapshot(level, owner);
-            if (s != null) {
-                out.add(s);
-            }
-        }
         return out;
     }
 
