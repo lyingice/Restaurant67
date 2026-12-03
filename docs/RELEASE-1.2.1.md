@@ -1,4 +1,4 @@
-# Restaurant67 1.2.0
+# Restaurant67 1.2.1
 
 MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩法。
 双加载器：**Forge 1.20.1**（JDK 17） / **NeoForge 1.21.1**（JDK 21）。
@@ -7,8 +7,8 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 
 | 加载器 | 文件 |
 |---|---|
-| Forge 1.20.1 | `restaurant67-forge-1.20.1-1.2.0.jar` |
-| NeoForge 1.21.1 | `restaurant67-neoforge-1.21.1-1.2.0.jar` |
+| Forge 1.20.1 | `restaurant67-forge-1.20.1-1.2.1.jar` |
+| NeoForge 1.21.1 | `restaurant67-neoforge-1.21.1-1.2.1.jar` |
 
 放进 `mods/` 即可，两个 jar 不要同时装。
 
@@ -39,6 +39,14 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 - 每 2 次升降给所有人重新随机分配楼层（可配）
 - 站台内禁止展开任何领域
 
+### 领域对撞（本版重点）
+
+- 两个领域球重叠时按**强度**判定：强度 = 完整度 × 半径 ×（开放式 1.25）
+- **势均力敌（差距 ≤15%）时双方必中互相抵消**，谁都打不中，对应原作领域对撞的僵持
+- 67餐厅 的「禁止动武」和「进食处决」都参与对撞：所在领域被压制或抵消时一并失效
+- 「禁止动武」同时可被简易领域 / 落花之情中和
+- 行动栏显示完整度三态：正常 / 压制中 / 势均力敌
+
 ### 其他
 
 - **14 个进度成就**，每个都写明该道具怎么用
@@ -53,8 +61,8 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 ./gradlew :forge:build :neoforge:build
 ```
 ```
-forge/build/libs/restaurant67-forge-1.20.1-1.2.0.jar
-neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.0.jar
+forge/build/libs/restaurant67-forge-1.20.1-1.2.1.jar
+neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.1.jar
 ```
 
 ## 许可
