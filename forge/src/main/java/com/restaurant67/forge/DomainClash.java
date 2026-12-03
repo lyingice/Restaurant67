@@ -15,7 +15,7 @@ import java.util.UUID;
  * <ul>
  *   <li><b>完整度 integrity</b> = 剩余时间 / 总时长（0~1）。持有者掉血会被扣时间，
  *       所以受伤直接表现为完整度下降——这就是「健康影响领域完整」；</li>
- *   <li><b>强度 strength</b> = 完整度 × 半径 × (开放式 ? 1.25 : 1.0)；</li>
+ *   <li><b>强度 strength</b> = 完整度 × (开放式 ? 1.25 : 1.0)；半径只代表覆盖范围，不计入强度；</li>
  *   <li>两个球重叠时，强度高的一方获得压制：被压制方的必中失效，且完整度衰减更快；</li>
  *   <li>完整度归零 = 领域崩坏，立即吃对方一次必中（由各模块自行处理崩坏后果）。</li>
  * </ul>
@@ -47,10 +47,16 @@ public final class DomainClash {
     public record Snapshot(UUID owner, double cx, double cy, double cz,
                            double radius, double integrity, boolean open) {
 
-        /** 对抗强度。 */
+        /**
+         * 对抗强度 = 完整度 × 开放系数。
+         *
+         * <p><b>刻意不含半径</b>：开放式领域的半径本来就是封闭式的 2 倍
+         * （{@code OPEN_RADIUS = CLOSED_RADIUS * 2}），若再把半径乘进强度，
+         * 开放式就会白得 2 倍强度，叠上 1.25 系数变成 2.5 倍，与「开放式优势 1.25」的设计冲突。
+         * 半径只代表覆盖范围与影响人数，不代表对抗强弱。
+         */
         public double strength() {
-            return Math.max(0.0D, integrity) * Math.max(0.1D, radius)
-                    * (open ? OPEN_VS_CLOSED_BONUS : 1.0D);
+            return Math.max(0.0D, integrity) * (open ? OPEN_VS_CLOSED_BONUS : 1.0D);
         }
     }
 
