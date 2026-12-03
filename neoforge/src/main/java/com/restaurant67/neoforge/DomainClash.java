@@ -25,6 +25,24 @@ public final class DomainClash {
     /** 开放式领域对抗封闭式时的强度倍率（x1.25）。 */
     public static final double OPEN_VS_CLOSED_BONUS = 1.25D;
 
+    /**
+     * 势均力敌判定带：双方强度差距在这个比例之内就算「对等」，
+     * 此时双方必中互相抵消——谁都打不中，对应原作两个领域对撞时的僵持。
+     */
+    public static final double MUTUAL_BAND = 0.15D;
+
+    /** 一次领域对撞的判定结果。 */
+    public enum Clash {
+        /** 没有重叠的对手，必中正常生效。 */
+        NONE,
+        /** 我更强：我的必中生效，对方被压制。 */
+        DOMINANT,
+        /** 我更弱：我的必中被压制。 */
+        SUPPRESSED,
+        /** 势均力敌：双方必中互相抵消，两个领域都打不出必中。 */
+        MUTUAL
+    }
+
     /** 单个领域在当前时刻的对抗快照。 */
     public record Snapshot(UUID owner, double cx, double cy, double cz,
                            double radius, double integrity, boolean open) {
@@ -87,7 +105,60 @@ public final class DomainClash {
      * <p>用于必中结算前判定：被压制方的必中不生效。
      */
     public static boolean isSuppressed(ServerLevel level, UUID owner) {
-        return suppressorOf(level, owner) != null;
+        // 语义：必中此刻不生效（既包括被压制，也包括势均力敌互相抵消）
+        return !isSureHitActive(level, owner);
+    }
+
+    /**
+     * 判定该领域当前的对撞结果。
+     *
+     * <p>与更强领域重叠 → 被压制；与更弱领域重叠 → 压制；两者强度相近 → 互相抵消。
+     */
+    public static Clash resolve(ServerLevel level, UUID owner) {
+        List<Snapshot> all = collect(level);
+        Snapshot me = null;
+        for (Snapshot s : all) {
+            if (s.owner().equals(owner)) {
+                me = s;
+                break;
+            }
+        }
+        if (me == null) {
+            return Clash.NONE;
+        }
+        Snapshot strongest = null;
+        double best = 0.0D;
+        for (Snapshot other : all) {
+            if (other.owner().equals(owner) || !overlaps(me, other)) {
+                continue;
+            }
+            double value = other.strength();
+            if (strongest == null || value > best) {
+                best = value;
+                strongest = other;
+            }
+        }
+        if (strongest == null) {
+            return Clash.NONE;
+        }
+        double mine = me.strength();
+        if (best > mine * (1.0D + MUTUAL_BAND)) {
+            return Clash.SUPPRESSED;
+        }
+        if (mine > best * (1.0D + MUTUAL_BAND)) {
+            return Clash.DOMINANT;
+        }
+        return Clash.MUTUAL;
+    }
+
+    /**
+     * 该领域的必中此刻是否真的打得出去。
+     *
+     * <p>被压制（SUPPRESSED）和势均力敌（MUTUAL）都不生效——后者正是「术式互相抵消」。
+     */
+    public static boolean isSureHitActive(ServerLevel level, UUID owner) {
+        Clash result = resolve(level, owner);
+        return result == Clash.NONE || result == Clash.DOMINANT;
     }
 
     /** 返回压制该 owner 的那个领域快照；没被压制返回 null。 */
@@ -135,12 +206,16 @@ public final class DomainClash {
                 if (player == null || player.isDeadOrDying()) {
                     continue;
                 }
-                boolean suppressed = suppressorOf(level, s.owner()) != null;
+                Clash result = resolve(level, s.owner());
                 int percent = (int) Math.round(Math.max(0.0D, Math.min(1.0D, s.integrity())) * 100.0D);
-                player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                        suppressed ? "message.restaurant67.clash.hud_suppressed"
-                                : "message.restaurant67.clash.hud",
-                        percent), true);
+                String key = switch (result) {
+                    case SUPPRESSED -> "message.restaurant67.clash.hud_suppressed";
+                    case MUTUAL -> "message.restaurant67.clash.hud_mutual";
+                    case DOMINANT -> "message.restaurant67.clash.hud_dominant";
+                    default -> "message.restaurant67.clash.hud";
+                };
+                player.displayClientMessage(
+                        net.minecraft.network.chat.Component.translatable(key, percent), true);
             }
         }
     }

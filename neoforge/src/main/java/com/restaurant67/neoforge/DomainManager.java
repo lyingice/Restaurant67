@@ -408,6 +408,10 @@ public class DomainManager extends SavedData {
 
             // 优势者必中：组内只有优势者的进食/秒杀规则生效；非优势者规则弱化
             boolean dominantRule = group == null || state.owner.equals(group.dominant);
+            // 领域对撞：被更强的领域压制、或与对等领域互相抵消时，本领域的必中（进食判定与处决）失效
+            if (dominantRule && !DomainClash.isSureHitActive(level, state.owner)) {
+                dominantRule = false;
+            }
             // 半径扫描纳入新进入的实体，随后对全部已捕获实体持续压制
             if (group == null) {
                 controlEntities(level, state);
@@ -1253,9 +1257,12 @@ public class DomainManager extends SavedData {
         if (event.getSource().is(WANG_PEI) || isForceKilling(event.getEntity())) {
             return;
         }
-        // 领域规则「禁止动武」同样属于必中：任一方持有简易领域/落花之情时，规则对那一方失效
+        // 领域规则「禁止动武」属于必中：简单领域/落花之情能中和，领域对撞也能把它抵消
         Entity attacker = event.getSource().getEntity();
         if (ruleNeutralized(event.getEntity()) || ruleNeutralized(attacker)) {
+            return;
+        }
+        if (ruleOverriddenByClash(event.getEntity()) || ruleOverriddenByClash(attacker)) {
             return;
         }
         if (isInsideActiveDomain(event.getEntity())) {
@@ -1274,6 +1281,19 @@ public class DomainManager extends SavedData {
      * 落花之情（概率减免）都能让这条规则失效——放开攻击的一方可以动手，
      * 同时他自己也不再享受「不得被打」的保护。
      */
+    /**
+     * 该实体所处的 67餐厅 领域，是否在领域对撞中被压制或对等抵消。
+     *
+     * <p>是的话，这个领域的「禁止动武」规则失效——对应「术式互相抵消」。
+     */
+    private static boolean ruleOverriddenByClash(Entity entity) {
+        if (!(entity.level() instanceof ServerLevel level) || entity == null) {
+            return false;
+        }
+        UUID owner = domainOwnerAt(level, entity.getX(), entity.getY(), entity.getZ());
+        return owner != null && !DomainClash.isSureHitActive(level, owner);
+    }
+
     private static boolean ruleNeutralized(Entity entity) {
         if (!(entity instanceof LivingEntity living) || !(living.level() instanceof ServerLevel level)) {
             return false;
@@ -1291,6 +1311,9 @@ public class DomainManager extends SavedData {
         Entity hurtAttacker = event.getSource().getEntity();
         if (hurtAttacker != null
                 && (ruleNeutralized(event.getEntity()) || ruleNeutralized(hurtAttacker))) {
+            return;
+        }
+        if (ruleOverriddenByClash(event.getEntity()) || ruleOverriddenByClash(hurtAttacker)) {
             return;
         }
         if (isInsideActiveDomain(event.getEntity())) {
@@ -1349,6 +1372,31 @@ public class DomainManager extends SavedData {
             return false;
         }
         return manager.containsInside(entity.getX(), entity.getY(), entity.getZ());
+    }
+
+    /**
+     * 返回覆盖该点的 67餐厅 领域持有者；不覆盖返回 null。
+     *
+     * <p>用于把「领域规则」和领域对撞结果挂钩：规则属于某个领域，
+     * 该领域被压制或对等抵消时，规则本身也该失效。
+     */
+    public static UUID domainOwnerAt(ServerLevel level, double x, double y, double z) {
+        DomainManager manager = get(level);
+        if (manager.active.isEmpty() && manager.groups.isEmpty()) {
+            return null;
+        }
+        // 合并壳范围通常大于单个成员球体，优先按组判定
+        for (GroupState group : manager.groups.values()) {
+            if (group.isInside(x, y, z)) {
+                return group.dominant;
+            }
+        }
+        for (DomainState state : manager.active.values()) {
+            if (state.isInside(x, y, z)) {
+                return state.owner;
+            }
+        }
+        return null;
     }
 
     private boolean containsInside(double x, double y, double z) {

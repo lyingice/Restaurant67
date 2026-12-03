@@ -194,5 +194,7 @@
   "advancements.restaurant67.simple_domain.title": "Simple Domain",
   "advancements.restaurant67.simple_domain.description": "Obtained Simple Domain. Inside its circle sure-hits are fully neutralized, but it drains fast inside another domain.",
   "advancements.restaurant67.blossom.title": "Falling Blossom",
-  "advancements.restaurant67.blossom.description": "Obtained Falling Blossom. It is not immunity: 65% chance to deflect a sure-hit, each deflection costs 8s."
+  "advancements.restaurant67.blossom.description": "Obtained Falling Blossom. It is not immunity: 65% chance to deflect a sure-hit, each deflection costs 8s.",
+  "message.restaurant67.clash.hud_mutual": "Domain integrity %s%% (evenly matched — sure-hits cancel out both ways)",
+  "message.restaurant67.clash.hud_dominant": "Domain integrity %s%% (dominating — your sure-hit lands)"
 }

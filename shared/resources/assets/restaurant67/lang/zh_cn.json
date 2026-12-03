@@ -194,5 +194,7 @@
   "advancements.restaurant67.simple_domain.title": "简易领域",
   "advancements.restaurant67.simple_domain.description": "拿到简易领域。激活后圆内完全中和术式必中，但在别人领域里会快速流失。",
   "advancements.restaurant67.blossom.title": "落花之情",
-  "advancements.restaurant67.blossom.description": "拿到落花之情。它不是免疫，是按 65% 概率弹开必中，每次弹开消耗 8 秒。"
+  "advancements.restaurant67.blossom.description": "拿到落花之情。它不是免疫，是按 65% 概率弹开必中，每次弹开消耗 8 秒。",
+  "message.restaurant67.clash.hud_mutual": "领域完整度 %s%%（势均力敌，双方必中互相抵消）",
+  "message.restaurant67.clash.hud_dominant": "领域完整度 %s%%（压制中，你的必中生效）"
 }
