@@ -1,4 +1,4 @@
-# Restaurant67 1.2.2
+# Restaurant67 1.2.3
 
 MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩法。
 双加载器：**Forge 1.20.1**（JDK 17） / **NeoForge 1.21.1**（JDK 21）。
@@ -7,16 +7,27 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 
 | 加载器 | 文件 |
 |---|---|
-| Forge 1.20.1 | `restaurant67-forge-1.20.1-1.2.2.jar` |
-| NeoForge 1.21.1 | `restaurant67-neoforge-1.21.1-1.2.2.jar` |
+| Forge 1.20.1 | `restaurant67-forge-1.20.1-1.2.3.jar` |
+| NeoForge 1.21.1 | `restaurant67-neoforge-1.21.1-1.2.3.jar` |
 
 放进 `mods/` 即可，两个 jar 不要同时装。
 
-## 1.2.2 修复
+## 1.2.3 新增
+
+**奇异法术：展开领域后的惩罚冷却（30 秒）**
+
+展开领域是透支术式的行为。展开成功后道具进入 30 秒冷却，期间：
+
+- **加速消化（普通右键）不可用**，按下去会提示还剩几秒
+- 蹲下右键查看法术面板仍然可用
+
+这样就不能「展开 → 领域到期 → 立刻再展开」无限刷领域了，同时基础功能被锁也让展开真正变成一个要权衡的选择。
+
+## 1.2.3 修复
 
 **崩溃修复（重要）**：NeoForge 上僵尸被环境伤害（火焰/坠落等无来源伤害）时会抛空指针并导致服务端崩溃。
 原因是「禁止动武」判定里先调用了 `entity.level()` 再判 `entity == null`，顺序反了。
-1.2.1 及更早版本的 NeoForge 端都可能触发，**请务必升级到 1.2.2**。
+1.2.1 及更早版本的 NeoForge 端都可能触发，**请务必升级到 1.2.3**。
 
 ## 本版内容
 
@@ -67,8 +78,8 @@ MJ宇宙 同人 Minecraft 模组：把「领域展开」做成一整套领域玩
 ./gradlew :forge:build :neoforge:build
 ```
 ```
-forge/build/libs/restaurant67-forge-1.20.1-1.2.2.jar
-neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.2.jar
+forge/build/libs/restaurant67-forge-1.20.1-1.2.3.jar
+neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.3.jar
 ```
 
 ## 许可

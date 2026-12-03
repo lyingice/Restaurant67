@@ -158,7 +158,11 @@ public final class SorceryActionHandler {
                     Component.translatable("message.restaurant67.domain.other_active"), true);
             return;
         }
-        SorceryDomainManager.get(player.serverLevel()).deploy(player, open);
+        if (SorceryDomainManager.get(player.serverLevel()).deploy(player, open)) {
+            // 展开领域是透支：道具进入惩罚冷却，期间加速消化不可用
+            player.getCooldowns().addCooldown(SorceryRegistry.SORCERY_SPELL.get(),
+                    SorceryDomainManager.DOMAIN_COOLDOWN_TICKS);
+        }
     }
 
     /**

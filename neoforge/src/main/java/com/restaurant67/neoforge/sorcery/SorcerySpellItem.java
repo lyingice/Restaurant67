@@ -41,6 +41,15 @@ public class SorcerySpellItem extends Item {
             SorceryNetwork.sendContextTo(serverPlayer);
             return InteractionResultHolder.success(stack);
         }
+        // 惩罚冷却：领域展开后术式过载，基础功能（加速消化）暂时用不了
+        if (serverPlayer.getCooldowns().isOnCooldown(stack.getItem())) {
+            float left = serverPlayer.getCooldowns().getCooldownPercent(stack.getItem(), 0.0F);
+            int seconds = Math.max(1,
+                    (int) Math.ceil(left * SorceryDomainManager.DOMAIN_COOLDOWN_TICKS / 20.0F));
+            serverPlayer.displayClientMessage(Component.translatable(
+                    "message.restaurant67.sorcery.domain_cooldown", seconds), true);
+            return InteractionResultHolder.fail(stack);
+        }
         // 普通右键：加速消化系统
         SorceryCaster.castDigest(serverPlayer);
         return InteractionResultHolder.success(stack);
@@ -54,6 +63,8 @@ public class SorcerySpellItem extends Item {
         tooltip.add(Component.translatable("tooltip.restaurant67.sorcery.line2")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("tooltip.restaurant67.sorcery.line3")
+                .withStyle(ChatFormatting.DARK_GRAY));
+        tooltip.add(Component.translatable("tooltip.restaurant67.sorcery.line4")
                 .withStyle(ChatFormatting.DARK_GRAY));
     }
 

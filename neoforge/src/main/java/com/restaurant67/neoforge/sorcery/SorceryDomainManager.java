@@ -40,6 +40,13 @@ public final class SorceryDomainManager extends SavedData {
 
     /** 领域持续（tick）：1200 = 60 秒。 */
     public static final int DURATION_TICKS = 1200;
+    /**
+     * 展开领域后的惩罚冷却（tick）：600 = 30 秒。
+     *
+     * <p>冷却期间道具的<b>基础功能</b>（加速消化）不可用，只保留蹲下右键查看面板——
+     * 展开领域是透支术式的行为，代价就是这 30 秒里你没法再靠加速消化打消耗。
+     */
+    public static final int DOMAIN_COOLDOWN_TICKS = 600;
     /** 封闭式半径（格）。 */
     public static final int CLOSED_RADIUS = R67Constants.DEFAULT_RADIUS;
     /** 开放式半径（格）：封闭×2。 */
