@@ -197,6 +197,10 @@
   "advancements.restaurant67.blossom.description": "拿到落花之情。它不是免疫，是按 65% 概率弹开必中，每次弹开消耗 8 秒。",
   "message.restaurant67.clash.hud_mutual": "领域完整度 %s%%（势均力敌，双方必中互相抵消）",
   "message.restaurant67.clash.hud_dominant": "领域完整度 %s%%（压制中，你的必中生效）",
-  "message.restaurant67.sorcery.domain_cooldown": "术式过载：领域展开后 %s 秒内无法加速消化",
-  "tooltip.restaurant67.sorcery.line4": "展开领域是透支术式：之后 30 秒内无法加速消化"
+  "message.restaurant67.sorcery.domain_cooldown": "术式过载：领域刚结束，%s 秒内无法加速消化",
+  "tooltip.restaurant67.sorcery.line4": "领域结束时进入 30 秒冷却，期间无法加速消化",
+  "message.restaurant67.domain.fast_close": "领域正在快速收起（30 倍速）",
+  "message.restaurant67.domain_manual_close": "领域已收起",
+  "key.categories.restaurant67": "67餐厅",
+  "key.restaurant67.fast_close": "快速收起领域"
 }

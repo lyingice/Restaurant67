@@ -70,6 +70,8 @@ public class DraftStoneNutItem extends Item {
                 ToiletDomainManager.get(serverLevel).cast(serverPlayer, serverLevel, open);
         switch (result) {
             case DEPLOYED:
+                // 展开本身不进冷却，冷却在领域结束时施加
+                return InteractionResultHolder.success(stack);
             case SNAPPED:
                 serverPlayer.getCooldowns().addCooldown(this, ToiletConfig.cooldownTicks());
                 return InteractionResultHolder.success(stack);

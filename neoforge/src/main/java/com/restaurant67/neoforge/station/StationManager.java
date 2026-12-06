@@ -195,6 +195,7 @@ public final class StationManager extends SavedData {
         double captureRadius = StationConfig.captureRadius();
         AABB area = new AABB(state.ox - captureRadius, state.oy - captureRadius, state.oz - captureRadius,
                 state.ox + captureRadius, state.oy + captureRadius, state.oz + captureRadius);
+        List<LivingEntity> targets = new ArrayList<>();
         for (LivingEntity entity : origin.getEntitiesOfClass(LivingEntity.class, area)) {
             if (entity.isDeadOrDying() || entity.isSpectator()) {
                 continue;
@@ -209,13 +210,22 @@ public final class StationManager extends SavedData {
             if (SureHitNeutralizer.isNeutralized(origin, entity)) {
                 continue;
             }
-            captureEntity(station, state, entity, now);
+            targets.add(entity);
         }
 
-        // 展开即给每一层铺满原版生物，避免出现空层（数量由 npcPerFloor 配置）
-        for (int floor = 0; floor < StationTower.FLOORS; floor++) {
-            ensureFloorNpcs(station, state, floor, now);
+        // 楼层分配：随机顺序 + 一段<b>连续</b>楼层，不出现断层。
+        // 例如三个实体就是 8/7/6，而不是 3/7/11 这种散开的。
+        java.util.Collections.shuffle(targets, new java.util.Random(station.random.nextLong()));
+        int startFloor = targets.size() < StationTower.FLOORS
+                ? station.random.nextInt(StationTower.FLOORS - targets.size() + 1)
+                : 0;
+        for (int i = 0; i < targets.size(); i++) {
+            // 人多到超过楼层数时，多出来的挤在顶层一层
+            int floor = startFloor + Math.min(i, StationTower.FLOORS - 1);
+            captureEntity(station, state, targets.get(i), now, floor);
         }
+
+        // 不再自动放置生物：站台里的活物只有被入场券拉进来的那些
 
         // 顶层先送达一次：分配在顶层的生物立刻自动取食（需求 5）
         onFloorArrive(station, state, now);
@@ -234,8 +244,8 @@ public final class StationManager extends SavedData {
     }
 
     /** 捕获单个实体：记录原位、随机分配楼层并传送进站台。 */
-    private void captureEntity(ServerLevel station, StationState state, LivingEntity entity, long now) {
-        int floor = station.random.nextInt(StationTower.FLOORS);
+    private void captureEntity(ServerLevel station, StationState state, LivingEntity entity,
+                               long now, int floor) {
         Captured record = new Captured(entity.getUUID(),
                 entity.level().dimension().location().toString(),
                 entity.getX(), entity.getY(), entity.getZ(), entity.getYRot(), entity.getXRot(),
@@ -428,62 +438,9 @@ public final class StationManager extends SavedData {
     // 每层生物 / 楼层刷新 / 手动召唤
     // ------------------------------------------------------------------
 
-    /** 每层可自动补充的原版生物池。 */
-    private static final EntityType<?>[] NPC_TYPES = {
-            EntityType.ZOMBIE, EntityType.SKELETON, EntityType.SPIDER, EntityType.CREEPER,
-            EntityType.PIG, EntityType.COW, EntityType.SHEEP, EntityType.CHICKEN
-    };
-
-    /** 统计某层还活着的普通实体（非玩家）。 */
-    private int countLivingNpcs(ServerLevel station, StationState state, int floor) {
-        int alive = 0;
-        for (Captured record : state.captured.values()) {
-            if (record.isPlayer || record.floor != floor) {
-                continue;
-            }
-            Entity entity = station.getEntity(record.id);
-            if (entity instanceof LivingEntity living && living.isAlive()) {
-                alive++;
-            }
-        }
-        return alive;
-    }
-
-    /** 某层生物不足时补到配置数量，保证不会出现空层。 */
-    private void ensureFloorNpcs(ServerLevel station, StationState state, int floor, long now) {
-        int want = StationConfig.npcPerFloor();
-        if (want <= 0 || floor < 0) {
-            return;
-        }
-        int have = countLivingNpcs(station, state, floor);
-        for (int i = have; i < want; i++) {
-            spawnNpc(station, state, floor, now);
-        }
-    }
-
-    /** 在指定层环状走道上生成一只随机原版生物，并登记为被捕获者（参与取食与饥饿）。 */
-    private void spawnNpc(ServerLevel station, StationState state, int floor, long now) {
-        EntityType<?> type = NPC_TYPES[station.random.nextInt(NPC_TYPES.length)];
-        Entity entity = type.create(station);
-        if (entity == null) {
-            return;
-        }
-        double angle = station.random.nextDouble() * Math.PI * 2.0D;
-        double mid = (StationTower.HOLE_RADIUS + StationTower.OUTER_RADIUS) / 2.0D;
-        double x = state.baseX + 0.5D + mid * Math.cos(angle);
-        double z = state.baseZ + 0.5D + mid * Math.sin(angle);
-        double y = StationTower.standY(floor);
-        entity.moveTo(x, y, z, station.random.nextFloat() * 360.0F, 0.0F);
-        if (!station.addFreshEntity(entity)) {
-            return;
-        }
-        Captured record = new Captured(entity.getUUID(),
-                station.dimension().location().toString(),
-                x, y, z, entity.getYRot(), entity.getXRot(), floor, false);
-        record.lastFedTick = now;
-        state.captured.put(record.id, record);
-        setDirty();
-    }
+    // 楼台里不再自动生成原版生物：活物只有被入场券拉进来的实体。
+    // 早期版本靠每层补僵尸/猪来"凑人数"，但会让站台看起来像个动物园，
+    // 而且抢食的其实不是玩家，现在改成只用真实捕获对象。
 
     /** 每 N 次升降：把所有被捕获者重新随机分配楼层并传送到新位置。 */
     private void shuffleFloors(ServerLevel station, StationState state) {
@@ -492,12 +449,16 @@ public final class StationManager extends SavedData {
             return;
         }
         Collections.shuffle(ids, new java.util.Random(station.random.nextLong()));
+        // 与入场时一致：随机起点 + 一段连续楼层，不出现断层
+        int startFloor = ids.size() < StationTower.FLOORS
+                ? station.random.nextInt(StationTower.FLOORS - ids.size() + 1)
+                : 0;
         for (int i = 0; i < ids.size(); i++) {
             Captured record = state.captured.get(ids.get(i));
             if (record == null) {
                 continue;
             }
-            int floor = i % StationTower.FLOORS;
+            int floor = startFloor + Math.min(i, StationTower.FLOORS - 1);
             record.floor = floor;
             Entity entity = station.getEntity(record.id);
             if (entity == null || !entity.isAlive()) {
@@ -728,8 +689,6 @@ public final class StationManager extends SavedData {
 
     /** 平台到达某层：非玩家实体自动取走一份食物（需求 5）。 */
     private void onFloorArrive(ServerLevel station, StationState state, long now) {
-        // 每层补原版生物：保证不会出现空层
-        ensureFloorNpcs(station, state, state.platformFloor, now);
         boolean took = false;
         if (StationConfig.autoFeedMobs()) {
             for (Captured record : state.captured.values()) {
@@ -751,8 +710,18 @@ public final class StationManager extends SavedData {
                 took = true;
             }
         }
-        // 该层有普通实体时，它们会吃掉 1~2 个蟒/塔，保证食物一定在减少
-        if (countLivingNpcs(station, state, state.platformFloor) > 0) {
+        // 该层有被拉进来的非玩家实体时，它们会吃掉 1~2 个蟒/塔，保证食物一定在减少
+        int mobsOnFloor = 0;
+        for (Captured record : state.captured.values()) {
+            if (record.isPlayer || record.floor != state.platformFloor) {
+                continue;
+            }
+            Entity mob = station.getEntity(record.id);
+            if (mob instanceof LivingEntity livingMob && !livingMob.isDeadOrDying()) {
+                mobsOnFloor++;
+            }
+        }
+        if (mobsOnFloor > 0) {
             int eatMin = StationConfig.npcEatMin();
             int eatMax = StationConfig.npcEatMax();
             if (eatMax > 0) {
@@ -900,6 +869,16 @@ public final class StationManager extends SavedData {
     /**
      * 领域溃散：捕获者传回原位、清理塔楼/平台/蟒/标记结界、移除封闭球。
      */
+    /** 持有者手动收站台：立刻溃散并把所有人送回原位。 */
+    public boolean collapseOwn(ServerPlayer owner, String reasonKey) {
+        StationState state = active.get(owner.getUUID());
+        if (state == null) {
+            return false;
+        }
+        collapse(owner.getServer(), state, reasonKey);
+        return true;
+    }
+
     public void collapse(MinecraftServer server, StationState state, String reasonKey) {
         if (active.remove(state.owner) == null) {
             return;

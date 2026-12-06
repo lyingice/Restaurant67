@@ -21,8 +21,8 @@ import java.util.List;
  */
 public final class R67Network {
 
-    /** 网络协议版本：v4 新增模块结界同步包（与 Forge 一致）；两端不一致时 NeoForge 会拒绝连接。 */
-    private static final String PROTOCOL_VERSION = "4";
+    /** 协议版本：v5 新增快速收起领域的客户端请求。 */
+    private static final String PROTOCOL_VERSION = "5";
 
     private R67Network() {
     }
@@ -38,7 +38,14 @@ public final class R67Network {
                 .playToClient(ModuleBarrierSyncPacket.TYPE, ModuleBarrierSyncPacket.STREAM_CODEC,
                         ModuleBarrierSyncPacket::handle)
                 // 客户端 -> 服务器：实体类型级坐姿学习
-                .playToServer(SitLearnPacket.TYPE, SitLearnPacket.STREAM_CODEC, SitLearnPacket::handle);
+                .playToServer(SitLearnPacket.TYPE, SitLearnPacket.STREAM_CODEC, SitLearnPacket::handle)
+                // 客户端 -> 服务器：右 Alt 快捷收起领域
+                .playToServer(FastClosePacket.TYPE, FastClosePacket.STREAM_CODEC, FastClosePacket::handle);
+    }
+
+    /** 客户端请求服务端快速收起自己的领域。 */
+    public static void sendFastClose() {
+        net.neoforged.neoforge.network.PacketDistributor.sendToServer(new FastClosePacket());
     }
 
     /** 客户端向服务器发送坐姿类型学习结果。 */

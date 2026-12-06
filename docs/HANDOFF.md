@@ -2,14 +2,14 @@
 
 > 任何新会话/子智能体接续本项目前先读本文 + docs/EXPANSION.md（协作契约）。
 > 本文汇总"讨论结论 + 已实现 + 环境/约定"，避免上下文丢失。
-> 更新：2026-11-29。
+> 更新：2026-12-06。
 
 ## 0. 项目与构建
 - 双版本：Forge 1.20.1（JDK17，ForgeGradle）+ NeoForge 1.21.1（JDK21，ModDevGradle）。业务逻辑两版必须一致。
 - 结构：`common/`(纯Java,禁import MC/加载器) + `shared/resources`(共享资源) + `forge/` + `neoforge/`(各自加载器层+自包含模块子包)。
 - 构建：`./gradlew :forge:build --offline`、`./gradlew :neoforge:build`（勿同时跑，Gradle缓存锁）。
 - 环境注意：maven.neoforged.net 本机不可达；靠全局 init 脚本 `~/.gradle/init.d/r67-neoforge-local-repo.gradle` + 本地仓库 `_research/r67-neoforge-local-repo` 解析（仅对本工程生效）。网络恢复可删。
-- 产物：`forge/build/libs/restaurant67-forge-1.20.1-1.0.0.jar`、`neoforge/build/libs/restaurant67-neoforge-1.21.1-1.0.0.jar`。
+- 本轮修复产物：`forge/build/libs/restaurant67-forge-1.20.1-1.2.5.jar`、`neoforge/build/libs/restaurant67-neoforge-1.21.1-1.2.5.jar`。
 
 ## 1. 梗来源（调研结论摘要；原始调研目录已清理，结论存此）
 - 「67餐厅」出自 MJ宇宙 AI视频宇宙：胖小丑喊"领域展开·67餐厅"，必中拉入，规则"必须吃完这些东西，不然汪警卫会配你"。
@@ -22,7 +22,7 @@
 反制批次：必中中和钩子SureHitNeutralizer；简易领域符(白圈,跟随使用者实时位置,完整度缩圈,敌域内快降)；落花之情符(自身效果自动中和)；可破坏结界(创造默认可破,配置barrierBreakableCreative,BarrierBreakEvent)。
 合并结界(#23)：重叠封闭域→合并大壳(中心平均/半径覆盖),个别溃败不拆/全溃才清,优势者(血量最高)必中充斥,持久化。
 模块结界壳：SealedRegions带ticks+snapshot；ModuleBarrierShells自动为tyrancy/sorcery/station/toilet封闭球建壳+急崩+清壳。
-内部覆层渲染：主+模块内部暴露面渲染黑结界立方体；**Sodium兼容=相机自建视图矩阵(偏航/俯仰+平移)+世界坐标顶点,不读事件矩阵**。
+内部覆层渲染：主领域和模块的内部暴露面显示为黑色结界，原方块状态不变。双版本在 `AFTER_ENTITIES` 用独立缓冲立即提交；顶点先减相机位置，Forge 用事件的 `PoseStack` 旋转，NeoForge 由当前全局视图矩阵旋转。详见下方「光影兼容」。
 其他agent模块(见docs/EXPANSION.md+各module.md)：intestine肠道维度(enterBody/exitBody/forceExpel,1格=4格)、station饥饿站台、toilet扎啤石螺母、sorcery奇异法术(加速消化/传送门GUI)、tyranny横行霸道(已接蚁人化:选宿主+enterBody+enterIntestine;1.21.1 SCALE=0.25,1.20.1肠道相对缩小)。
 
 ## 3. 协作契约（务必遵守,详见EXPANSION.md§0）
@@ -37,7 +37,7 @@
 - 1.20.1无SCALE属性,横行霸道用肠道4x相对缩小(不render缩放)。
 - 简易领域快降用"在他人域内"作代理。
 - 玩家吃完=固定3次成功(常量)。
-- Sodium下内部覆层已改相机自建矩阵;若仍异常优先查该4个OverlayRenderer。
+- 内部覆层沿用实心方块且至少一面邻接空气的筛选规则；它是客户端遮盖，不会替换水、植被等原世界方块。
 
 ## 6. 变更记录（2026-11-29 晚，本轮）
 
@@ -98,6 +98,13 @@
 
 ### 待人工验证
 - 平台站立手感、3×3 格与巨蟒观感、饥饿处决节奏、`config/restaurant67-server.toml` 是否正常生成。
+
+## 8. 光影兼容（2026-12-06）
+
+- 修复封闭式 67 餐厅在 Iris 光影下地面仍为草地的问题。旧覆层漏减相机坐标，NeoForge 还会重复应用相机旋转；Iris/Oculus 接管共享实体缓冲后，按类型调用 `endBatch` 不会立即绘制。
+- 两版的主领域与模块覆层统一在 `AFTER_ENTITIES`（半透明地形和光影深度快照前），用独立 `MultiBufferSource` 提交相机相对坐标。NeoForge 已移除旧 Iris Mixin 与编译依赖。覆层纯客户端绘制，不换地面方块，溃散后显示原地形。
+- 双版本离线构建通过。NeoForge 21.1.250 实测 Iris 1.8.14-beta.1 + Sodium 0.8.13 + Complementary Reimagined r5.8.1，也用 Iris 1.8.12 开发版 + Sodium 0.6.13 + Complementary r5.10.1 回归：展开后覆盖为黑色，转动视角未偏移，溃散后恢复草地，服务端草方块未变。
+- Forge 47.4.21 使用最终构建包，实测 Oculus 1.8.0 + Embeddium 0.3.31 + Complementary Reimagined r5.9.3：封闭式 67 餐厅展开后地面呈黑色，溃散后恢复为原草地。
 
 ## 5. 文档索引
 - 本文 HANDOFF.md（总览/契约/限制）。

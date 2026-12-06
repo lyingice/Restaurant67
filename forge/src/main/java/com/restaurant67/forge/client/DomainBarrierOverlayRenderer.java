@@ -1,8 +1,8 @@
 package com.restaurant67.forge.client;
 
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import com.restaurant67.common.R67Constants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -35,18 +35,32 @@ public final class DomainBarrierOverlayRenderer {
     private static final ResourceLocation BARRIER_TEXTURE = new ResourceLocation(
             R67Constants.MOD_ID, "textures/block/domain_barrier_67.png");
 
-    /** 固体贴图渲染类型，允许着色器接收完整光照与法线。 */
+    /** 固体贴图渲染类型：结界要的就是"黑屋子"观感，不透明才有压迫感。 */
     private static final RenderType OVERLAY_TYPE = RenderType.entitySolid(BARRIER_TEXTURE);
+
+    /**
+     * 覆层专用的立即模式缓冲。上游字节码确认：Iris/Oculus 会包装游戏共享的 RenderBuffers，
+     * 按类型 endBatch 时可能截获共享批次；自持 BufferBuilder 可绕开这条路径。
+     * 仅在渲染线程使用，跨帧复用。
+     */
+    private static final MultiBufferSource.BufferSource OVERLAY_BUFFERS =
+            MultiBufferSource.immediate(new BufferBuilder(OVERLAY_TYPE.bufferSize()));
 
     /** 微膨胀量，避免与原始方块表面 z-fight。 */
     private static final float INFLATE = 0.002F;
+
+    /** 与相机的最小绘制距离（格）：更近的立方体不画，避免面片糊在脸上。 */
+    private static final double MIN_RENDER_DISTANCE = 0.3D;
 
     private DomainBarrierOverlayRenderer() {
     }
 
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
+        // 选 AFTER_ENTITIES：原版在实体渲染后、beginTranslucents（透明地形）前触发，
+        // 此时世界不透明几何仍参与深度、透明地形尚未渲染并做深度快照，覆层在此立即提交；
+        // 该阶段不是 Sodium/Embeddium 模拟的地形 layer 事件。
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
@@ -65,33 +79,35 @@ public final class DomainBarrierOverlayRenderer {
         double maxDistance = minecraft.options.getEffectiveRenderDistance() * 16.0D;
         double maxDistanceSqr = maxDistance * maxDistance;
 
-        // 不依赖事件提供的矩阵：Sodium 接管渲染管线后其内容不可靠，可能随视角漂移。
-        // 这里按 GameRenderer 的方式用相机偏航/俯仰自行构造视图旋转（先俯仰后偏航）。
-        PoseStack poseStack = new PoseStack();
-        poseStack.mulPose(Axis.XP.rotationDegrees(event.getCamera().getXRot()));
-        poseStack.mulPose(Axis.YP.rotationDegrees(event.getCamera().getYRot() + 180.0F));
-        poseStack.translate(-cameraPos.x, -cameraPos.y, -cameraPos.z);
+        // 1.20.1 的 RenderLevelStageEvent 没有 getModelViewMatrix()，只能取 event 的 PoseStack。
+        // 注意：该 PoseStack 的矩阵不含相机位移（没有预先平移 -cameraPos），
+        // 所以顶点必须自行减去 cameraPos 转成相机相对坐标，否则会随相机位置整体偏移。
+        PoseStack poseStack = event.getPoseStack();
         Matrix4f matrix = poseStack.last().pose();
         Matrix3f normalMatrix = poseStack.last().normal();
 
-        MultiBufferSource.BufferSource buffers = minecraft.renderBuffers().bufferSource();
-        VertexConsumer consumer = buffers.getBuffer(OVERLAY_TYPE);
-        boolean rendered = false;
+        VertexConsumer consumer = null;
 
         for (BlockPos pos : positions) {
             double dx = pos.getX() + 0.5D - cameraPos.x;
             double dy = pos.getY() + 0.5D - cameraPos.y;
             double dz = pos.getZ() + 0.5D - cameraPos.z;
-            if (dx * dx + dy * dy + dz * dz > maxDistanceSqr) {
+            double distSqr = dx * dx + dy * dy + dz * dz;
+            if (distSqr > maxDistanceSqr) {
                 continue;
             }
-            // 仅保留距离裁剪；Sodium 下事件视锥不可靠，去掉以免误裁剪造成缺块
-            drawCube(consumer, matrix, normalMatrix, pos);
-            rendered = true;
+            // 贴脸剔除：相机所在格的立方体会占满整个屏幕，直接从视野里去掉
+            if (distSqr < MIN_RENDER_DISTANCE * MIN_RENDER_DISTANCE) {
+                continue;
+            }
+            if (consumer == null) {
+                consumer = OVERLAY_BUFFERS.getBuffer(OVERLAY_TYPE);
+            }
+            drawCube(consumer, matrix, normalMatrix, cameraPos, pos);
         }
 
-        if (rendered) {
-            buffers.endBatch(OVERLAY_TYPE);
+        if (consumer != null) {
+            OVERLAY_BUFFERS.endBatch(OVERLAY_TYPE);
         }
     }
 
@@ -102,14 +118,16 @@ public final class DomainBarrierOverlayRenderer {
         ClientSimpleDomainCache.clear();
     }
 
-    /** 绘制微膨胀立方体；六个面均为外向法线，贴合实心方块外观。 */
-    private static void drawCube(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix, BlockPos pos) {
-        float x0 = pos.getX() - INFLATE;
-        float y0 = pos.getY() - INFLATE;
-        float z0 = pos.getZ() - INFLATE;
-        float x1 = pos.getX() + 1.0F + INFLATE;
-        float y1 = pos.getY() + 1.0F + INFLATE;
-        float z1 = pos.getZ() + 1.0F + INFLATE;
+    /** 绘制微膨胀立方体；顶点先转为相机相对坐标，再由事件 PoseStack 的矩阵变换。 */
+    private static void drawCube(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix,
+                                 Vec3 cameraPos, BlockPos pos) {
+        // 先用 double 减去相机坐标，避免远距离顶点转 float 后丢精度；再叠加原微膨胀量。
+        float x0 = (float) (pos.getX() - cameraPos.x) - INFLATE;
+        float y0 = (float) (pos.getY() - cameraPos.y) - INFLATE;
+        float z0 = (float) (pos.getZ() - cameraPos.z) - INFLATE;
+        float x1 = (float) (pos.getX() + 1.0D - cameraPos.x) + INFLATE;
+        float y1 = (float) (pos.getY() + 1.0D - cameraPos.y) + INFLATE;
+        float z1 = (float) (pos.getZ() + 1.0D - cameraPos.z) + INFLATE;
 
         // 北面 -Z
         addQuad(consumer, matrix, normalMatrix,

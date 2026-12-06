@@ -26,8 +26,8 @@ import java.util.Optional;
  */
 public final class R67Network {
 
-    /** 协议版本：v4 新增模块结界同步包。 */
-    private static final String PROTOCOL_VERSION = "4";
+    /** 协议版本：v5 新增快速收起领域的客户端请求。 */
+    private static final String PROTOCOL_VERSION = "5";
 
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(R67Constants.MOD_ID, "domain_sync"),
@@ -69,6 +69,17 @@ public final class R67Network {
                 ModuleBarrierSyncPacket::decode,
                 ModuleBarrierSyncPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        // 客户端 -> 服务器：右 Alt 快捷收起领域
+        CHANNEL.registerMessage(4, FastClosePacket.class,
+                FastClosePacket::encode,
+                FastClosePacket::decode,
+                FastClosePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+    }
+
+    /** 客户端请求服务端快速收起自己的领域。 */
+    public static void sendFastClose() {
+        CHANNEL.sendToServer(new FastClosePacket());
     }
 
     /** 客户端向服务器发送坐姿类型学习结果。 */

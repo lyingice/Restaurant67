@@ -19,13 +19,15 @@ public class R67Commands {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
         dispatcher.register(Commands.literal("r67")
-                .then(Commands.literal("clearcooldown").executes(ctx -> {
-                    ServerPlayer player = ctx.getSource().getPlayerOrException();
-                    DomainManager.get(ctx.getSource().getServer().overworld())
-                            .clearCooldown(player.getUUID());
-                    player.displayClientMessage(
-                            Component.translatable("message.restaurant67.cooldown_cleared"), false);
-                    return 1;
-                })));
+                .then(Commands.literal("clearcooldown")
+                        .requires(src -> src.hasPermission(2))
+                        .executes(ctx -> {
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            DomainManager.get(ctx.getSource().getServer().overworld())
+                                    .clearCooldown(player.getUUID());
+                            player.displayClientMessage(
+                                    Component.translatable("message.restaurant67.cooldown_cleared"), false);
+                            return 1;
+                        })));
     }
 }

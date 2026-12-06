@@ -225,6 +225,21 @@ public final class ToiletDomainManager extends SavedData {
     }
 
     /** 服务端每 tick 驱动：溃散判定与周期性打响指。 */
+    /** 快速关闭：owner -> 关闭截止 tick（3 秒内把完整度压到 0）。 */
+    private final Map<UUID, Long> fastCloseUntil = new java.util.HashMap<>();
+
+    /** 蹲下右键手动收领域：3 秒内完整度线性压到 0 后溃散。 */
+    public boolean startFastClose(ServerLevel level, UUID owner) {
+        if (!active.containsKey(owner)) {
+            return false;
+        }
+        ToiletDomainState s = active.get(owner);
+        long span = Math.max(20L, (s.endTick - s.startTick) / com.restaurant67.forge.DomainManager.FAST_CLOSE_SPEED);
+        fastCloseUntil.put(owner, level.getGameTime() + span);
+        setDirty();
+        return true;
+    }
+
     public void tick(MinecraftServer server, ServerLevel level) {
         if (active.isEmpty()) {
             return;
@@ -243,6 +258,25 @@ public final class ToiletDomainManager extends SavedData {
             if (now >= state.endTick) {
                 collapse(level, state);
                 continue;
+            }
+            // 快速关闭：完整度线性压到 0
+            Long closeEnd = fastCloseUntil.get(state.owner);
+            if (closeEnd != null) {
+                if (now >= closeEnd) {
+                    fastCloseUntil.remove(state.owner);
+                    collapse(level, state);
+                    continue;
+                }
+                long remain = state.endTick - now;
+                long steps = Math.max(1L, closeEnd - now);
+                long cut = Math.max(1L, remain / steps);
+                ToiletDomainState closing = new ToiletDomainState(state.owner, state.dimension,
+                        state.cx, state.cy, state.cz, state.radius, state.startTick,
+                        now + Math.max(0L, remain - cut), state.open);
+                closing.nextSnapTick = state.nextSnapTick;
+                closing.kills = state.kills;
+                active.put(state.owner, closing);
+                state = closing;
             }
             // 周期性结算：每 snapIntervalTicks 对领域球内目标打响指
             if (now >= state.nextSnapTick) {
@@ -268,6 +302,12 @@ public final class ToiletDomainManager extends SavedData {
 
     /** 溃散：移除结界球并清理状态。 */
     public void collapse(ServerLevel level, ToiletDomainState state) {
+        // 幂等：重复调用（到期 + 持有者失效）时不要重复播报、重复上冷却
+        if (!active.containsKey(state.owner)) {
+            return;
+        }
+        // 清掉快速关闭标记，避免下次展开被旧时间戳秒掉
+        fastCloseUntil.remove(state.owner);
         active.remove(state.owner);
         if (!state.open) {
             SealedRegions.removeSphere(level, state.owner, SEAL_TYPE);
@@ -280,6 +320,10 @@ public final class ToiletDomainManager extends SavedData {
         if (owner != null) {
             owner.displayClientMessage(
                     Component.translatable("message.restaurant67.toilet.collapse"), true);
+            // 领域冷却在「结束」时才施加，不是展开瞬间
+            owner.getCooldowns().addCooldown(
+                    com.restaurant67.forge.toilet.ToiletItems.DRAFT_STONE_NUT.get(),
+                    com.restaurant67.forge.toilet.ToiletConfig.cooldownTicks());
         }
     }
 

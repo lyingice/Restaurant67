@@ -10,7 +10,7 @@ SimpleDomainManager：圆心不再固定于激活点，改为**每tick=使用者
 现状 ModuleBarrierShells 只建外壳，缺**内部暴露面渲染成结界**（主模块有 DomainBarrierOverlayRenderer）。
 - 服务器：ModuleBarrierShells 或新同步包，把活跃模块球(center/radius/dimension)周期(每20t/变化)发给客户端。
 - 客户端：新增 ModuleBarrierOverlayRenderer（参考主 DomainBarrierOverlayRenderer）：对模块球内"实心且有空气邻格"的pos缓存，RenderLevelStage 绘制微膨胀不透明黑立方体(结界贴图)覆盖原方块；球消失清缓存；登出清。
-- 用事件提供的模型视图矩阵清零平移+相机相对坐标（同主模块修复后的稳健方案）。
+- 本批原矩阵方案已被后续光影兼容修复替代：四个覆层渲染器均在 `AFTER_ENTITIES` 用独立缓冲提交相机相对坐标，详见 [HANDOFF.md](HANDOFF.md)「光影兼容」。
 
 ## C. 横行霸道蚁人化（双版本，"蚁人去哪了?"）
 deploy 时把使用者**缩小+送入宿主体内肠道**（参考MJ宇宙蚁人梗）：

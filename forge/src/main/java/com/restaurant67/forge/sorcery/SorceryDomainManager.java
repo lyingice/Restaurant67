@@ -128,6 +128,21 @@ public final class SorceryDomainManager extends SavedData {
         return true;
     }
 
+    /** 快速关闭：owner -> 关闭截止 tick。 */
+    private final java.util.Map<UUID, Long> fastCloseUntil = new java.util.HashMap<>();
+
+    /** 蹲下右键手动收领域：3 秒内完整度线性压到 0 后溃散。 */
+    public boolean startFastClose(ServerLevel level, UUID owner) {
+        if (!active.containsKey(owner)) {
+            return false;
+        }
+        SorceryDomainState s = active.get(owner);
+        long span = Math.max(20L, (s.endTick - s.startTick) / com.restaurant67.forge.DomainManager.FAST_CLOSE_SPEED);
+        fastCloseUntil.put(owner, level.getGameTime() + span);
+        setDirty();
+        return true;
+    }
+
     /** 服务端每 tick 驱动：到期/持有者失效清理、周期必中脉冲与粒子环。 */
     public void tick(MinecraftServer server, ServerLevel level) {
         if (active.isEmpty()) {
@@ -144,6 +159,23 @@ public final class SorceryDomainManager extends SavedData {
             if (now >= state.endTick) {
                 collapse(level, state, true);
                 continue;
+            }
+            // 快速关闭：完整度线性压到 0
+            Long closeEnd = fastCloseUntil.get(state.owner);
+            if (closeEnd != null) {
+                if (now >= closeEnd) {
+                    fastCloseUntil.remove(state.owner);
+                    collapse(level, state, true);
+                    continue;
+                }
+                long remain = state.endTick - now;
+                long steps = Math.max(1L, closeEnd - now);
+                long cut = Math.max(1L, remain / steps);
+                SorceryDomainState closing = new SorceryDomainState(state.owner, state.dimension,
+                        state.cx, state.cy, state.cz, state.radius, state.open,
+                        state.startTick, now + Math.max(0L, remain - cut));
+                active.put(state.owner, closing);
+                state = closing;
             }
             if ((now - state.startTick) % PULSE_INTERVAL == 0L) {
                 pulse(level, state, 120, 0);
@@ -222,6 +254,12 @@ public final class SorceryDomainManager extends SavedData {
     }
 
     private void collapse(ServerLevel level, SorceryDomainState state, boolean notify) {
+        // 幂等：重复调用时不要重复播报、重复上冷却
+        if (!active.containsKey(state.owner)) {
+            return;
+        }
+        // 清掉快速关闭标记，避免下次展开被旧时间戳秒掉
+        fastCloseUntil.remove(state.owner);
         active.remove(state.owner);
         if (!state.open) {
             SealedRegions.removeSphere(level, state.owner, REGION_TYPE);
@@ -229,10 +267,14 @@ public final class SorceryDomainManager extends SavedData {
         setDirty();
         level.playSound(null, state.cx, state.cy, state.cz,
                 R67Sounds.DOMAIN_CLOSE.get(), SoundSource.PLAYERS, 0.6F, 1.4F);
-        if (notify) {
-            ServerPlayer owner = level.getServer().getPlayerList().getPlayer(state.owner);
-            if (owner != null) {
-                owner.displayClientMessage(
+        // 领域冷却在「结束」时才施加，不是展开瞬间
+        ServerPlayer closer = level.getServer().getPlayerList().getPlayer(state.owner);
+        if (closer != null) {
+            closer.getCooldowns().addCooldown(
+                    com.restaurant67.forge.sorcery.SorceryRegistry.SORCERY_SPELL.get(),
+                    DOMAIN_COOLDOWN_TICKS);
+            if (notify) {
+                closer.displayClientMessage(
                         Component.translatable("message.restaurant67.sorcery.domain_end"), true);
             }
         }

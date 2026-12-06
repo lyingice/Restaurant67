@@ -46,7 +46,7 @@ public class StationTalismanItem extends Item {
         if (!manager.deploy(serverPlayer)) {
             return InteractionResultHolder.fail(stack);
         }
-        serverPlayer.getCooldowns().addCooldown(this, StationConfig.cooldownTicks());
+        // 冷却不在这施加：站台溃散时才进冷却（StationManager.collapse）
         serverPlayer.displayClientMessage(
                 Component.translatable("message.restaurant67.station.deploy"), true);
         return InteractionResultHolder.success(stack);

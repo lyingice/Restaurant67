@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -144,6 +145,11 @@ public class DomainManager extends SavedData {
     /** owner UUID -> 冷却截止的全局 gameTime（统一存于 overworld 的 manager）。 */
     private final Map<UUID, Long> cooldownUntil = new HashMap<>();
 
+    /** 快速关闭：owner -> 关闭截止 tick。期间每 tick 削减 endTick，3 秒内把完整度压到 0。 */
+    private final Map<UUID, Long> fastCloseUntil = new HashMap<>();
+    /** 快速收领域的完整度下降倍率：30 倍速，(1200 tick 的领域约 2 秒收完)。 */
+    public static final int FAST_CLOSE_SPEED = 30;
+
     /** 实体 UUID -> 该实体对应的餐桌实体 UUID（不持久化，读档后按捕获重建）。 */
     private final Map<UUID, UUID> entityToTable = new HashMap<>();
 
@@ -169,6 +175,7 @@ public class DomainManager extends SavedData {
     private final Map<UUID, Integer> barrierTotals = new HashMap<>();
     /** 待渐建的结界坐标（展开时计算，按建立窗口逐步放置）。 */
     private final Map<UUID, List<BlockPos>> barrierPending = new HashMap<>();
+
 
     /** #23 合并结界组：groupId -> 组状态。 */
     private final Map<UUID, GroupState> groups = new HashMap<>();
@@ -385,6 +392,29 @@ public class DomainManager extends SavedData {
             }
             state = checked;
 
+            // 快速关闭：3 秒内把完整度线性压到 0，然后溃散
+            Long closeEnd = fastCloseUntil.get(state.owner);
+            if (closeEnd != null) {
+                if (now >= closeEnd) {
+                    fastCloseUntil.remove(state.owner);
+                    collapse(level, state, CollapseReason.MANUAL);
+                    continue;
+                }
+                long remain = state.endTick - now;
+                long steps = Math.max(1L, closeEnd - now);
+                long cut = Math.max(1L, remain / steps);
+                long newEnd = now + Math.max(0L, remain - cut);
+                DomainState closing = new DomainState(state.owner, state.dimension,
+                        state.cx, state.cy, state.cz, state.radius,
+                        state.startTick, newEnd, state.open);
+                active.put(state.owner, closing);
+                state = closing;
+                // 客户端结界按 endTick 渲染，每 5 tick 同步一次让它跟着收缩
+                if (now % 5L == 0L) {
+                    R67Network.syncDimension(level);
+                }
+            }
+
             GroupState group = groupForOwner(state.owner);
             if (group != null) {
                 if (refreshedGroups.add(group.id)) {
@@ -477,6 +507,9 @@ public class DomainManager extends SavedData {
 
     /** 领域溃散：还原捕获实体、清理餐桌/结界、移除数据、播放音效、写入持久化冷却并提示原因。 */
     private void collapse(ServerLevel level, DomainState state, CollapseReason reason) {
+        // 必须清掉快速关闭标记：否则下次展开时 tick 会读到旧时间戳，
+        // 判定「早就过了关闭终点」，领域刚展开就被立刻收掉。
+        fastCloseUntil.remove(state.owner);
         if (active.remove(state.owner) == null) {
             return;
         }
@@ -527,6 +560,31 @@ public class DomainManager extends SavedData {
     }
 
     /** DEV：立即清除 owner 的持久化冷却。 */
+    /**
+     * 开始快速关闭领域：3 秒（60 tick）内把完整度线性压到 0 后溃散。
+     *
+     * <p>用于战斗结束后不想让领域继续挂着占时间——蹲下右键专属道具即触发。
+     * 完整度是渐变而不是瞬间归零，录屏时能看到收缩过程。
+     *
+     * @return false 表示该 owner 当前没有领域
+     */
+    public boolean startFastClose(ServerLevel level, UUID owner) {
+        if (!active.containsKey(owner)) {
+            return false;
+        }
+        long now = level.getGameTime();
+        DomainState s = active.get(owner);
+        long span = Math.max(20L, (s.endTick - s.startTick) / FAST_CLOSE_SPEED);
+        fastCloseUntil.put(owner, now + span);
+        setDirty();
+        return true;
+    }
+
+    /** 该领域是否正在快速关闭。 */
+    public boolean isFastClosing(UUID owner) {
+        return fastCloseUntil.containsKey(owner);
+    }
+
     public void clearCooldown(UUID owner) {
         if (cooldownUntil.remove(owner) != null) {
             setDirty();
@@ -2096,6 +2154,7 @@ public class DomainManager extends SavedData {
         }
         tag.put(TAG_NOAI_BACKUP, backupList);
 
+
         // Fix D：持久化冷却序列化（owner -> 截止 gameTime）
         ListTag cooldownList = new ListTag();
         for (Map.Entry<UUID, Long> cooldown : cooldownUntil.entrySet()) {
@@ -2419,7 +2478,9 @@ public class DomainManager extends SavedData {
     private enum CollapseReason {
         EXPIRED("message.restaurant67.domain_expired"),
         OWNER_GONE("message.restaurant67.owner_gone"),
-        OWNER_WEAK("message.restaurant67.owner_weak");
+        OWNER_WEAK("message.restaurant67.owner_weak"),
+        /** 蹲下右键专属道具手动收起：3 秒内完整度压到 0。 */
+        MANUAL("message.restaurant67.domain_manual_close");
 
         private final String messageKey;
 

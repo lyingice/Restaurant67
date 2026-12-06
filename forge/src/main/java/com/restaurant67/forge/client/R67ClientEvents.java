@@ -5,6 +5,7 @@ import com.restaurant67.common.R67Constants;
 import com.restaurant67.forge.R67EntityTypes;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
+import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -23,6 +24,11 @@ public final class R67ClientEvents {
     @SubscribeEvent
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(R67EntityTypes.TABLE_67.get(), Table67Renderer::new);
+    }
+
+    @SubscribeEvent
+    public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        event.register(R67Keybinds.FAST_CLOSE);
     }
 
     private R67ClientEvents() {

@@ -37,7 +37,6 @@ public class SorcerySpellItem extends Item {
             return InteractionResultHolder.pass(stack);
         }
         if (player.isShiftKeyDown()) {
-            // 蹲下右键：下发 GUI 上下文（客户端收到后打开/刷新菜单）
             SorceryNetwork.sendContextTo(serverPlayer);
             return InteractionResultHolder.success(stack);
         }
